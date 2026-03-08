@@ -7,7 +7,7 @@ export type ConversationWithCharacter = Conversation & {
     id: string;
     name: string;
     avatar: string | null;
-  };
+  } | null;
 };
 
 export type SendMessageResult = {
@@ -35,26 +35,29 @@ export class ChatEngine {
     });
   }
 
-  async createConversation(userId: string, characterId: string, title?: string): Promise<Conversation> {
-    const character = await prisma.character.findFirst({
-      where: {
-        id: characterId,
-        OR: [{ userId }, { isBuiltin: true }],
-      },
-      select: {
-        name: true,
-      },
-    });
+  async createConversation(userId: string, characterId?: string, title?: string): Promise<Conversation> {
+    let charName = "Yimola";
 
-    if (!character) {
-      throw new Error("Character not found");
+    if (characterId) {
+      const character = await prisma.character.findFirst({
+        where: {
+          id: characterId,
+          OR: [{ userId }, { isBuiltin: true }],
+        },
+        select: { name: true },
+      });
+
+      if (!character) {
+        throw new Error("Character not found");
+      }
+      charName = character.name;
     }
 
     return prisma.conversation.create({
       data: {
         userId,
-        characterId,
-        title: title?.trim() || `Chat with ${character.name}`,
+        characterId: characterId ?? null,
+        title: title?.trim() || `与 ${charName} 的对话`,
       },
     });
   }

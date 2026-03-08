@@ -47,7 +47,7 @@ export default function LoginScreen() {
       } else {
         result = await authApi.register(email.trim(), password, displayName.trim());
       }
-      await setAuth(result.user, result.tokens);
+      await setAuth(result.user, result.token);
       socketService.connect();
     } catch (err: any) {
       const msg = err?.response?.data?.error ?? err?.message ?? '操作失败，请重试';

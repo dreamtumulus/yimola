@@ -3,7 +3,7 @@ import { z } from "zod";
 import { chatEngine } from "./engine";
 
 const createConversationSchema = z.object({
-  characterId: z.string().min(1),
+  characterId: z.string().min(1).optional(),
   title: z.string().min(1).max(120).optional(),
 });
 

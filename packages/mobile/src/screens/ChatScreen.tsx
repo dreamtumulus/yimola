@@ -21,6 +21,7 @@ import CharacterMessage from '../components/CharacterMessage';
 import HostMessage from '../components/HostMessage';
 import QuickActions from '../components/QuickActions';
 import { useChatStore } from '../stores/chatStore';
+import { useAuthStore } from '../stores/authStore';
 import { conversationsApi, charactersApi } from '../services/api';
 import { socketService } from '../services/socket';
 import type { Message, DrawerParamList, RootStackParamList } from '../types';
@@ -177,21 +178,72 @@ export default function ChatScreen({ navigation }: Props) {
     }
   }, [messages.length, isTyping]);
 
-  const handleSend = useCallback(() => {
+  const handleSend = useCallback(async () => {
     const text = inputText.trim();
-    if (!text || !activeConversationId) return;
+    if (!text) return;
 
     setInputText('');
 
+    let convId = activeConversationId;
+
+    // Auto-create conversation if none exists
+    if (!convId) {
+      try {
+        const charName = useChatStore.getState().activeCharacter?.name ?? 'Yimola';
+        const conv = await conversationsApi.create({
+          title: `与 ${charName} 的对话`,
+          characterId: useChatStore.getState().activeCharacter?.id,
+        });
+        convId = conv.id;
+        useChatStore.getState().setActiveConversation(convId);
+        useChatStore.getState().addConversation(conv);
+      } catch (err: any) {
+        Alert.alert('创建对话失败', err.message ?? '请重试');
+        setInputText(text);
+        return;
+      }
+    }
+
+    // Add user message optimistically
     const optimisticMsg: Message = {
       id: `local-${Date.now()}`,
-      conversationId: activeConversationId,
+      conversationId: convId,
       role: 'user',
       content: text,
       createdAt: new Date().toISOString(),
     };
-    useChatStore.getState().addMessage(activeConversationId, optimisticMsg);
-    socketService.sendMessage(activeConversationId, text);
+    useChatStore.getState().addMessage(convId, optimisticMsg);
+
+    // Try socket first, fallback to HTTP
+    if (socketService.isConnected()) {
+      socketService.sendMessage(convId, text);
+    } else {
+      // HTTP fallback
+      try {
+        const res = await fetch('http://localhost:3001/api/chat/send', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${useAuthStore.getState().token}`,
+          },
+          body: JSON.stringify({ conversationId: convId, content: text }),
+        });
+        const data = await res.json();
+        if (data.assistantMessage) {
+          useChatStore.getState().addMessage(convId, {
+            id: data.assistantMessage.id,
+            conversationId: convId,
+            role: 'assistant',
+            content: data.assistantMessage.content,
+            characterName: data.assistantMessage.characterName ?? 'Host',
+            isHost: true,
+            createdAt: data.assistantMessage.createdAt,
+          });
+        }
+      } catch (err: any) {
+        Alert.alert('发送失败', err.message ?? '网络错误');
+      }
+    }
   }, [inputText, activeConversationId]);
 
   const handleSummonCharacter = useCallback(() => {
@@ -335,10 +387,10 @@ export default function ChatScreen({ navigation }: Props) {
             <TouchableOpacity
               style={[
                 styles.sendBtn,
-                (!inputText.trim() || !activeConversationId) && styles.sendBtnDisabled,
+                !inputText.trim() && styles.sendBtnDisabled,
               ]}
               onPress={handleSend}
-              disabled={!inputText.trim() || !activeConversationId}
+              disabled={!inputText.trim()}
               activeOpacity={0.8}
             >
               <Text style={styles.sendIcon}>↑</Text>

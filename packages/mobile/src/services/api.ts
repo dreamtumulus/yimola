@@ -11,7 +11,7 @@ import type {
 } from '../types';
 
 const BASE_URL = __DEV__
-  ? 'http://localhost:3000'
+  ? 'http://localhost:3001'
   : 'https://api.yimola.app';
 
 const client: AxiosInstance = axios.create({
@@ -71,24 +71,24 @@ function formatError(error: AxiosError): Error {
 
 export const authApi = {
   register: async (email: string, password: string, displayName: string) => {
-    const res = await client.post<ApiResponse<{ user: User; tokens: AuthTokens }>>(
+    const res = await client.post<{ token: string; user: User }>(
       '/api/auth/register',
       { email, password, displayName },
     );
-    return res.data.data;
+    return { user: res.data.user, token: res.data.token };
   },
 
   login: async (email: string, password: string) => {
-    const res = await client.post<ApiResponse<{ user: User; tokens: AuthTokens }>>(
+    const res = await client.post<{ token: string; user: User }>(
       '/api/auth/login',
       { email, password },
     );
-    return res.data.data;
+    return { user: res.data.user, token: res.data.token };
   },
 
   me: async () => {
-    const res = await client.get<ApiResponse<User>>('/api/auth/me');
-    return res.data.data;
+    const res = await client.get<{ user: User }>('/api/auth/me');
+    return res.data.user;
   },
 };
 
@@ -96,23 +96,23 @@ export const authApi = {
 
 export const charactersApi = {
   list: async () => {
-    const res = await client.get<ApiResponse<Character[]>>('/api/characters');
-    return res.data.data;
+    const res = await client.get<{ characters: Character[] }>('/api/characters');
+    return res.data.characters;
   },
 
   getById: async (id: string) => {
-    const res = await client.get<ApiResponse<Character>>(`/api/characters/${id}`);
-    return res.data.data;
+    const res = await client.get<{ character: Character }>(`/api/characters/${id}`);
+    return res.data.character;
   },
 
   create: async (data: Partial<Character>) => {
-    const res = await client.post<ApiResponse<Character>>('/api/characters', data);
-    return res.data.data;
+    const res = await client.post<{ character: Character }>('/api/characters', data);
+    return res.data.character;
   },
 
   update: async (id: string, data: Partial<Character>) => {
-    const res = await client.put<ApiResponse<Character>>(`/api/characters/${id}`, data);
-    return res.data.data;
+    const res = await client.put<{ character: Character }>(`/api/characters/${id}`, data);
+    return res.data.character;
   },
 
   delete: async (id: string) => {
@@ -120,12 +120,12 @@ export const charactersApi = {
   },
 
   importCard: async (formData: FormData) => {
-    const res = await client.post<ApiResponse<Character>>(
+    const res = await client.post<{ character: Character }>(
       '/api/characters/import',
       formData,
       { headers: { 'Content-Type': 'multipart/form-data' } },
     );
-    return res.data.data;
+    return res.data.character;
   },
 };
 
@@ -133,20 +133,20 @@ export const charactersApi = {
 
 export const conversationsApi = {
   list: async () => {
-    const res = await client.get<ApiResponse<Conversation[]>>('/api/conversations');
-    return res.data.data;
+    const res = await client.get<{ conversations: Conversation[] }>('/api/conversations');
+    return res.data.conversations ?? [];
   },
 
   create: async (data: { characterId?: string; title: string }) => {
-    const res = await client.post<ApiResponse<Conversation>>('/api/conversations', data);
-    return res.data.data;
+    const res = await client.post<{ conversation: Conversation }>('/api/conversations', data);
+    return res.data.conversation;
   },
 
   getMessages: async (conversationId: string) => {
-    const res = await client.get<ApiResponse<Message[]>>(
+    const res = await client.get<{ messages: Message[] }>(
       `/api/conversations/${conversationId}/messages`,
     );
-    return res.data.data;
+    return res.data.messages ?? [];
   },
 };
 
@@ -154,23 +154,23 @@ export const conversationsApi = {
 
 export const scenariosApi = {
   list: async () => {
-    const res = await client.get<ApiResponse<Scenario[]>>('/api/scenarios');
-    return res.data.data;
+    const res = await client.get<{ scenarios: Scenario[] }>('/api/scenarios');
+    return res.data.scenarios ?? [];
   },
 
   getById: async (id: string) => {
-    const res = await client.get<ApiResponse<Scenario>>(`/api/scenarios/${id}`);
-    return res.data.data;
+    const res = await client.get<{ scenario: Scenario }>(`/api/scenarios/${id}`);
+    return res.data.scenario;
   },
 
   create: async (data: { title: string; description: string; characterIds: string[]; worldInfo?: string }) => {
-    const res = await client.post<ApiResponse<Scenario>>('/api/scenarios', data);
-    return res.data.data;
+    const res = await client.post<{ scenario: Scenario }>('/api/scenarios', data);
+    return res.data.scenario;
   },
 
   update: async (id: string, data: Partial<Scenario>) => {
-    const res = await client.put<ApiResponse<Scenario>>(`/api/scenarios/${id}`, data);
-    return res.data.data;
+    const res = await client.put<{ scenario: Scenario }>(`/api/scenarios/${id}`, data);
+    return res.data.scenario;
   },
 
   delete: async (id: string) => {
@@ -178,21 +178,21 @@ export const scenariosApi = {
   },
 
   start: async (id: string) => {
-    const res = await client.post<ApiResponse<Scenario>>(`/api/scenarios/${id}/start`);
-    return res.data.data;
+    const res = await client.post<{ scenario: Scenario }>(`/api/scenarios/${id}/start`);
+    return res.data.scenario;
   },
 
   pause: async (id: string) => {
-    const res = await client.post<ApiResponse<Scenario>>(`/api/scenarios/${id}/pause`);
-    return res.data.data;
+    const res = await client.post<{ scenario: Scenario }>(`/api/scenarios/${id}/pause`);
+    return res.data.scenario;
   },
 
   action: async (id: string, action: string) => {
-    const res = await client.post<ApiResponse<{ message: Message }>>(
+    const res = await client.post<{ message: Message }>(
       `/api/scenarios/${id}/action`,
       { action },
     );
-    return res.data.data;
+    return res.data;
   },
 };
 

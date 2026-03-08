@@ -1,15 +1,14 @@
 import { io, Socket } from 'socket.io-client';
 import { useAuthStore } from '../stores/authStore';
 import { useChatStore } from '../stores/chatStore';
-import type { Message, SocketMessage, SocketTypingEvent, SocketIntentEvent, QueuedMessage } from '../types';
+import type { Message, QueuedMessage } from '../types';
 
 const SOCKET_URL = __DEV__
-  ? 'http://localhost:3000'
+  ? 'http://localhost:3001'
   : 'https://api.yimola.app';
 
 const BACKOFF_BASE = 1000;
 const BACKOFF_MAX = 30000;
-const MAX_QUEUE_SIZE = 50;
 
 class SocketService {
   private socket: Socket | null = null;
@@ -22,13 +21,15 @@ class SocketService {
     if (this.socket?.connected) return;
 
     const token = useAuthStore.getState().token;
+    if (!token) return;
+
     this.manualDisconnect = false;
 
     this.socket = io(SOCKET_URL, {
-      path: '/ws',
+      path: '/socket.io',
       auth: { token },
-      transports: ['websocket'],
-      reconnection: false, // We handle reconnection manually for exponential backoff
+      transports: ['websocket', 'polling'],
+      reconnection: false,
     });
 
     this.setupListeners();
@@ -43,52 +44,72 @@ class SocketService {
   }
 
   joinConversation(conversationId: string): void {
-    this.socket?.emit('join:conversation', { conversationId });
+    this.socket?.emit('join_conversation', conversationId);
   }
 
   leaveConversation(conversationId: string): void {
-    this.socket?.emit('leave:conversation', { conversationId });
+    this.socket?.emit('leave_conversation', conversationId);
   }
 
   sendMessage(conversationId: string, content: string): void {
     if (this.socket?.connected) {
-      this.socket.emit('message:send', { conversationId, content });
+      this.socket.emit('send_message', { conversationId, content });
     } else {
-      // Queue for when connection is restored
-      if (this.messageQueue.length < MAX_QUEUE_SIZE) {
-        this.messageQueue.push({ conversationId, content, timestamp: Date.now() });
-      }
+      // Fallback: send via HTTP
+      this.sendViaHttp(conversationId, content);
     }
   }
 
   summonCharacter(conversationId: string, characterId: string): void {
-    this.socket?.emit('character:summon', { conversationId, characterId });
+    this.socket?.emit('summon_character', { conversationId, characterId });
   }
 
-  private flushQueue(): void {
-    if (this.messageQueue.length === 0) return;
-    const queue = [...this.messageQueue];
-    this.messageQueue = [];
-    queue.forEach(({ conversationId, content }) => {
-      this.socket?.emit('message:send', { conversationId, content });
-    });
+  private async sendViaHttp(conversationId: string, content: string): Promise<void> {
+    try {
+      const token = useAuthStore.getState().token;
+      const res = await fetch(`${SOCKET_URL}/api/chat/send`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({ conversationId, content }),
+      });
+
+      if (!res.ok) {
+        console.error('[Socket] HTTP fallback failed:', res.status);
+        return;
+      }
+
+      const data = await res.json();
+
+      // Add assistant response to store
+      if (data.assistantMessage) {
+        const msg: Message = {
+          id: data.assistantMessage.id,
+          conversationId,
+          role: 'assistant',
+          content: data.assistantMessage.content,
+          characterName: data.assistantMessage.characterName,
+          isHost: true,
+          createdAt: data.assistantMessage.createdAt,
+        };
+        useChatStore.getState().addMessage(conversationId, msg);
+      }
+    } catch (err) {
+      console.error('[Socket] HTTP fallback error:', err);
+    }
   }
 
   private scheduleReconnect(): void {
     if (this.manualDisconnect) return;
-    if (this.reconnectAttempts >= this.maxReconnectAttempts) {
-      console.warn('[Socket] Max reconnect attempts reached');
-      return;
-    }
+    if (this.reconnectAttempts >= this.maxReconnectAttempts) return;
 
     const delay = Math.min(BACKOFF_BASE * Math.pow(2, this.reconnectAttempts), BACKOFF_MAX);
     this.reconnectAttempts++;
-    console.log(`[Socket] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts})`);
 
     setTimeout(() => {
-      if (!this.manualDisconnect) {
-        this.connect();
-      }
+      if (!this.manualDisconnect) this.connect();
     }, delay);
   }
 
@@ -96,22 +117,15 @@ class SocketService {
     if (!this.socket) return;
 
     this.socket.on('connect', () => {
-      console.log('[Socket] Connected:', this.socket?.id);
+      console.log('[Socket] Connected');
       this.reconnectAttempts = 0;
 
-      // Rejoin active conversation on reconnect
       const activeId = useChatStore.getState().activeConversationId;
-      if (activeId) {
-        this.joinConversation(activeId);
-      }
-
-      // Flush queued messages
-      this.flushQueue();
+      if (activeId) this.joinConversation(activeId);
     });
 
     this.socket.on('disconnect', (reason: string) => {
       console.log('[Socket] Disconnected:', reason);
-      // Clear all typing indicators on disconnect
       useChatStore.getState().setTyping(false);
       if (reason !== 'io client disconnect') {
         this.scheduleReconnect();
@@ -124,79 +138,78 @@ class SocketService {
       this.scheduleReconnect();
     });
 
-    // Incoming message (host bot or general)
-    this.socket.on('message:new', (data: SocketMessage) => {
-      const message: Message = {
-        id: Date.now().toString(),
+    // Server sends full message result
+    this.socket.on('message', (data: {
+      conversationId: string;
+      userMessage: Message;
+      assistantMessage: Message;
+    }) => {
+      // Add assistant response
+      const msg: Message = {
+        id: data.assistantMessage.id ?? Date.now().toString(),
         conversationId: data.conversationId,
-        role: data.role,
-        content: data.content,
-        characterName: data.characterName,
-        isHost: data.isHost,
-        hostCommentary: data.hostCommentary,
-        createdAt: new Date().toISOString(),
+        role: data.assistantMessage.role ?? 'assistant',
+        content: data.assistantMessage.content,
+        characterName: data.assistantMessage.characterName,
+        isHost: true,
+        createdAt: data.assistantMessage.createdAt ?? new Date().toISOString(),
       };
-      useChatStore.getState().addMessage(data.conversationId, message);
+      useChatStore.getState().addMessage(data.conversationId, msg);
+      useChatStore.getState().setTyping(false);
     });
 
-    // Character sub-agent response: 「主人，[角色名]说："..."」
-    this.socket.on('character_response', (data: SocketMessage) => {
-      const message: Message = {
-        id: Date.now().toString(),
+    // Character response
+    this.socket.on('character_response', (data: {
+      conversationId: string;
+      message: Message;
+    }) => {
+      const msg: Message = {
+        id: data.message.id ?? Date.now().toString(),
         conversationId: data.conversationId,
         role: 'assistant',
-        content: data.content,
-        characterName: data.characterName,
+        content: data.message.content,
+        characterName: data.message.characterName,
         isHost: false,
-        createdAt: new Date().toISOString(),
+        createdAt: data.message.createdAt ?? new Date().toISOString(),
       };
-      useChatStore.getState().addMessage(data.conversationId, message);
-      if (data.characterName) {
-        useChatStore.getState().setTypingForCharacter(data.characterName, false);
-      }
+      useChatStore.getState().addMessage(data.conversationId, msg);
     });
 
-    // Scenario narration: scene description in narrator style
-    this.socket.on('scenario_narration', (data: { conversationId: string; content: string }) => {
-      const message: Message = {
+    // Scenario narration
+    this.socket.on('scenario_narration', (data: {
+      conversationId: string;
+      narration: string;
+    }) => {
+      const msg: Message = {
         id: Date.now().toString(),
         conversationId: data.conversationId,
         role: 'narrator',
-        content: data.content,
+        content: data.narration,
         createdAt: new Date().toISOString(),
       };
-      useChatStore.getState().addMessage(data.conversationId, message);
+      useChatStore.getState().addMessage(data.conversationId, msg);
     });
 
-    // Streaming chunk (appended to last message)
-    this.socket.on('message:chunk', (data: { conversationId: string; chunk: string }) => {
-      useChatStore.getState().updateLastMessage(data.conversationId, data.chunk);
+    // Typing indicators
+    this.socket.on('host_typing', (data: { isTyping: boolean }) => {
+      useChatStore.getState().setTyping(data.isTyping);
     });
 
-    // Typing indicator (generic or per character)
-    this.socket.on('typing', (data: SocketTypingEvent) => {
-      if (data.characterName) {
-        useChatStore.getState().setTypingForCharacter(data.characterName, data.isTyping);
-      } else {
-        useChatStore.getState().setTyping(data.isTyping);
-      }
+    this.socket.on('character_typing', (data: {
+      characterName: string;
+      isTyping: boolean;
+    }) => {
+      useChatStore.getState().setTypingForCharacter(data.characterName, data.isTyping);
     });
 
-    // Host bot detected user intent (e.g., wants to create a character)
-    this.socket.on('intent_detected', (data: SocketIntentEvent) => {
-      console.log('[Socket] Intent detected:', data.intent, data.parameters);
-      // Intent is surfaced via special system message
-      const message: Message = {
-        id: Date.now().toString(),
-        conversationId: data.conversationId,
-        role: 'system',
-        content: `intent:${data.intent}`,
-        createdAt: new Date().toISOString(),
-      };
-      useChatStore.getState().addMessage(data.conversationId, message);
+    // Conversation history on join
+    this.socket.on('conversation_history', (data: {
+      conversationId: string;
+      messages: Message[];
+    }) => {
+      useChatStore.getState().setMessages(data.conversationId, data.messages);
     });
 
-    // Error from server
     this.socket.on('error', (data: { message: string }) => {
       console.error('[Socket] Server error:', data.message);
     });
@@ -204,10 +217,6 @@ class SocketService {
 
   isConnected(): boolean {
     return this.socket?.connected ?? false;
-  }
-
-  getQueueLength(): number {
-    return this.messageQueue.length;
   }
 }
 
