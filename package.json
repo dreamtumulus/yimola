@@ -1,0 +1,9 @@
+{
+  "name": "yimola",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI Chat & Companion System powered by OpenClaw",
+  "workspaces": [
+    "packages/*"
+  ]
+}
