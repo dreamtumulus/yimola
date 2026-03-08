@@ -80,10 +80,18 @@ export class HostOrchestrator {
     userMessage: string,
     sessionId = "default",
   ): Promise<{ name: string; response: string }> {
-    const agent = await this.getCharacterAgent(characterId);
+    const character = await prisma.character.findUnique({
+      where: { id: characterId },
+    });
+
+    if (!character) {
+      throw new Error("Character not found");
+    }
+
+    const agent = await this.getCharacterAgent(character);
     const response = await agent.generateReply(sessionId, userMessage);
     return {
-      name: agent.name,
+      name: character.name,
       response,
     };
   }
@@ -216,22 +224,24 @@ export class HostOrchestrator {
     );
   }
 
-  private async getCharacterAgent(characterId: string): Promise<CharacterAgent> {
-    const cached = this.characterAgents.get(characterId);
+  private async getCharacterAgent(character: Character): Promise<CharacterAgent> {
+    const cached = this.characterAgents.get(character.id);
     if (cached) {
+      cached.syncConfig({
+        id: character.id,
+        name: character.name,
+        personality: character.personality,
+        description: character.description,
+        scenario: character.scenario,
+        firstMessage: character.firstMessage,
+        worldInfo: character.worldInfo,
+        cardData: character.cardData,
+      });
       return cached;
     }
 
-    const character = await prisma.character.findUnique({
-      where: { id: characterId },
-    });
-
-    if (!character) {
-      throw new Error("Character not found");
-    }
-
     const agent = CharacterAgent.fromCharacter(character);
-    this.characterAgents.set(characterId, agent);
+    this.characterAgents.set(character.id, agent);
     this.scenarioEngine.registerCharacterAgent(agent);
     return agent;
   }

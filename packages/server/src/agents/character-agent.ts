@@ -1,7 +1,6 @@
-锘縤mport type { Character } from "@prisma/client";
+import type { Character } from "@prisma/client";
 import { OpenAICompatibleClient } from "./ai-client";
 import {
-  buildSillyTavernSystemPrompt,
   extractLorebookEntries,
   parseSillyTavernCardV2,
   type LorebookEntry,
@@ -26,32 +25,18 @@ export type CharacterAgentConfig = {
 export class CharacterAgent {
   private readonly aiClient: OpenAICompatibleClient;
 
-  private readonly config: CharacterAgentConfig;
+  private config: CharacterAgentConfig;
 
   private readonly sessionHistory = new Map<string, SessionMessage[]>();
 
-  private readonly lorebookEntries: LorebookEntry[];
+  private lorebookEntries: LorebookEntry[] = [];
 
-  private readonly systemPrompt: string;
+  private systemPrompt = "";
 
   constructor(config: CharacterAgentConfig, aiClient?: OpenAICompatibleClient) {
     this.config = config;
     this.aiClient = aiClient ?? new OpenAICompatibleClient();
-
-    const parsedCard = config.cardData ? parseSillyTavernCardV2(config.cardData) : undefined;
-    this.lorebookEntries = parsedCard?.worldInfo.length
-      ? parsedCard.worldInfo
-      : extractLorebookEntries(config.worldInfo);
-
-    this.systemPrompt = buildSillyTavernSystemPrompt({
-      name: config.name,
-      description: parsedCard?.description ?? config.description ?? undefined,
-      personality: parsedCard?.personality ?? config.personality ?? undefined,
-      scenario: parsedCard?.scenario ?? config.scenario ?? undefined,
-      systemPrompt: parsedCard?.systemPrompt,
-      postHistoryInstructions: parsedCard?.postHistoryInstructions,
-      mesExample: parsedCard?.mesExample,
-    });
+    this.applyConfig(config);
   }
 
   static fromCharacter(character: Character): CharacterAgent {
@@ -75,6 +60,10 @@ export class CharacterAgent {
     return this.config.name;
   }
 
+  syncConfig(config: CharacterAgentConfig): void {
+    this.applyConfig(config);
+  }
+
   async generateReply(sessionId: string, userMessage: string): Promise<string> {
     const history = this.sessionHistory.get(sessionId) ?? [];
     const lorebookContext = this.buildLorebookContext(userMessage, history);
@@ -93,6 +82,33 @@ export class CharacterAgent {
 
     this.sessionHistory.set(sessionId, nextHistory.slice(-24));
     return response;
+  }
+
+  private applyConfig(config: CharacterAgentConfig): void {
+    this.config = config;
+
+    const parsedCard = config.cardData ? parseSillyTavernCardV2(config.cardData) : undefined;
+    this.lorebookEntries = parsedCard?.worldInfo.length
+      ? parsedCard.worldInfo
+      : extractLorebookEntries(config.worldInfo);
+
+    const description = (parsedCard?.description ?? config.description ?? "").trim();
+    const personality = (parsedCard?.personality ?? config.personality ?? "").trim();
+    const scenario = (parsedCard?.scenario ?? config.scenario ?? "").trim();
+    const extraSystemPrompt = (parsedCard?.systemPrompt ?? "").trim();
+    const extraBehavior = (parsedCard?.postHistoryInstructions ?? "").trim();
+
+    this.systemPrompt = [
+      `你正在扮演角色：${config.name}。`,
+      "你必须始终使用该角色的人设、语气和立场回复，避免出戏。",
+      `角色描述：${description || "未提供"}`,
+      `角色性格：${personality || "未提供"}`,
+      `角色场景：${scenario || "未提供"}`,
+      extraSystemPrompt ? `补充系统设定：${extraSystemPrompt}` : "",
+      extraBehavior ? `补充行为约束：${extraBehavior}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
   }
 
   private buildLorebookContext(userMessage: string, history: SessionMessage[]): string {
@@ -119,4 +135,3 @@ export class CharacterAgent {
     return `World Info / Lorebook:\n${lines.join("\n")}`;
   }
 }
-

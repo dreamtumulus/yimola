@@ -85,6 +85,7 @@ export type RootStackParamList = {
 };
 
 export type DrawerParamList = {
+  Home: undefined;
   Chat: { conversationId?: string };
   Characters: undefined;
   Scenarios: undefined;

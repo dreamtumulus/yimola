@@ -14,6 +14,7 @@ interface ChatState {
   typingIndicators: Record<string, boolean>; // characterName -> isTyping
   activeScenario: Scenario | null;
   narratorMessage: string | null;
+  hostName: string;
 
   setConversations: (conversations: Conversation[]) => void;
   addConversation: (conversation: Conversation) => void;
@@ -29,6 +30,8 @@ interface ChatState {
   setTypingForCharacter: (characterName: string, isTyping: boolean) => void;
   setActiveScenario: (scenario: Scenario | null) => void;
   setNarratorMessage: (msg: string | null) => void;
+  setHostName: (name: string) => void;
+  fetchHostName: () => Promise<void>;
 
   getActiveMessages: () => Message[];
   getActiveConversation: () => Conversation | undefined;
@@ -47,6 +50,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   typingIndicators: {},
   activeScenario: null,
   narratorMessage: null,
+  hostName: '伊莫拉',
 
   setConversations: (conversations) => set({ conversations }),
 
@@ -106,6 +110,27 @@ export const useChatStore = create<ChatState>((set, get) => ({
   setActiveScenario: (scenario) => set({ activeScenario: scenario }),
 
   setNarratorMessage: (msg) => set({ narratorMessage: msg }),
+
+  setHostName: (name) => set({ hostName: name }),
+
+  fetchHostName: async () => {
+    try {
+      const { useAuthStore } = await import('./authStore');
+      const token = useAuthStore.getState().token;
+      if (!token) return;
+      const BASE_URL = __DEV__ ? 'http://8.137.36.31:3001' : 'https://api.yimola.app';
+      const res = await fetch(`${BASE_URL}/api/settings/host-soul`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.hostName) {
+        set({ hostName: data.hostName });
+      }
+    } catch {
+      // keep default
+    }
+  },
 
   getActiveMessages: () => {
     const state = get();

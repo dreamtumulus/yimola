@@ -2,9 +2,16 @@ import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { prisma } from "../db/prisma";
 
-const hostSoulSchema = z.object({
-  soulText: z.string().min(1).max(6000),
-});
+const defaultHostName = "伊莫拉";
+
+const hostSoulSchema = z
+  .object({
+    soulText: z.string().max(6000).optional(),
+    hostName: z.string().min(1).max(120).optional(),
+  })
+  .refine((data) => data.soulText !== undefined || data.hostName !== undefined, {
+    message: "At least one of soulText or hostName is required",
+  });
 
 const proactiveChatSchema = z.object({
   enabled: z.boolean(),
@@ -17,12 +24,13 @@ export const settingsRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.get("/host-soul", { preHandler: [fastify.authenticate] }, async (request) => {
     const config = await (prisma as any).hostSoulConfig.findUnique({
       where: { userId: request.user.id },
-      select: { soulText: true, updatedAt: true },
+      select: { soulText: true, hostName: true, updatedAt: true },
     });
 
     return {
       hostSoul: {
         soulText: config?.soulText ?? "",
+        hostName: config?.hostName ?? defaultHostName,
         updatedAt: config?.updatedAt ?? null,
       },
     };
@@ -36,13 +44,18 @@ export const settingsRoutes: FastifyPluginAsync = async (fastify) => {
 
     const config = await (prisma as any).hostSoulConfig.upsert({
       where: { userId: request.user.id },
-      update: { soulText: parsed.data.soulText },
+      update: {
+        ...(parsed.data.soulText !== undefined ? { soulText: parsed.data.soulText } : {}),
+        ...(parsed.data.hostName !== undefined ? { hostName: parsed.data.hostName } : {}),
+      },
       create: {
         userId: request.user.id,
-        soulText: parsed.data.soulText,
+        soulText: parsed.data.soulText ?? "",
+        hostName: parsed.data.hostName ?? defaultHostName,
       },
       select: {
         soulText: true,
+        hostName: true,
         updatedAt: true,
       },
     });

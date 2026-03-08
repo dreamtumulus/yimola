@@ -11,27 +11,14 @@ import { Colors, Spacing, Typography } from '../theme/purple';
 import { useAuthStore } from '../stores/authStore';
 import { useChatStore } from '../stores/chatStore';
 
-interface NavItem {
-  label: string;
-  icon: string;
-  screen: string;
-}
-
-const NAV_ITEMS: NavItem[] = [
-  { label: '聊天', icon: '💬', screen: 'Chat' },
-  { label: '角色', icon: '🎭', screen: 'Characters' },
-  { label: '剧本', icon: '📖', screen: 'Scenarios' },
-  { label: '设置', icon: '⚙️', screen: 'Settings' },
-];
-
 const Sidebar: React.FC<DrawerContentComponentProps> = (props) => {
   const { navigation, state } = props;
   const user = useAuthStore((s) => s.user);
   const clearAuth = useAuthStore((s) => s.clearAuth);
   const conversations = useChatStore((s) => s.conversations);
   const characters = useChatStore((s) => s.characters);
-  const setActiveCharacter = useChatStore((s) => s.setActiveCharacter);
   const setActiveConversation = useChatStore((s) => s.setActiveConversation);
+  const hostName = useChatStore((s) => s.hostName);
 
   const activeRoute = state.routeNames[state.index];
 
@@ -39,11 +26,13 @@ const Sidebar: React.FC<DrawerContentComponentProps> = (props) => {
     await clearAuth();
   };
 
-  const handleSummonCharacter = (character: (typeof characters)[0]) => {
-    setActiveCharacter(character);
-    navigation.navigate('Chat', { conversationId: undefined });
-    navigation.closeDrawer();
-  };
+  const navItems = [
+    { label: '首页', icon: '🏠', screen: 'Home' },
+    { label: hostName, icon: '✦', screen: 'Chat' },
+    { label: '角色', icon: '🎭', screen: 'Characters' },
+    { label: '剧本', icon: '📖', screen: 'Scenarios' },
+    { label: '设置', icon: '⚙️', screen: 'Settings' },
+  ];
 
   return (
     <View style={styles.container}>
@@ -78,7 +67,7 @@ const Sidebar: React.FC<DrawerContentComponentProps> = (props) => {
       <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
         {/* Main Navigation */}
         <View style={styles.section}>
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const isActive = activeRoute === item.screen;
             return (
               <TouchableOpacity
@@ -87,7 +76,9 @@ const Sidebar: React.FC<DrawerContentComponentProps> = (props) => {
                 onPress={() => navigation.navigate(item.screen)}
                 activeOpacity={0.7}
               >
-                <Text style={styles.navIcon}>{item.icon}</Text>
+                <Text style={[styles.navIcon, item.screen === 'Chat' && styles.navIconStar]}>
+                  {item.icon}
+                </Text>
                 <Text style={[styles.navLabel, isActive && styles.navLabelActive]}>
                   {item.label}
                 </Text>
@@ -96,41 +87,6 @@ const Sidebar: React.FC<DrawerContentComponentProps> = (props) => {
             );
           })}
         </View>
-
-        {/* Active Characters with online indicators + quick-summon */}
-        {characters.length > 0 && (
-          <View style={styles.section}>
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>角色</Text>
-              <TouchableOpacity onPress={() => navigation.navigate('Characters')}>
-                <Text style={styles.sectionAction}>全部</Text>
-              </TouchableOpacity>
-            </View>
-            {characters.slice(0, 6).map((char) => {
-              const hue = (char.name.charCodeAt(0) ?? 0) % 60;
-              const avatarBg = `hsl(${260 + hue}, 65%, 40%)`;
-              return (
-                <TouchableOpacity
-                  key={char.id}
-                  style={styles.characterItem}
-                  onPress={() => handleSummonCharacter(char)}
-                  activeOpacity={0.7}
-                >
-                  <View style={[styles.charAvatar, { backgroundColor: avatarBg }]}>
-                    <Text style={styles.charAvatarText}>{char.name.charAt(0)}</Text>
-                  </View>
-                  <View style={styles.charInfo}>
-                    <Text style={styles.charName} numberOfLines={1}>{char.name}</Text>
-                    <Text style={styles.charDesc} numberOfLines={1}>
-                      {char.personality || char.description || ''}
-                    </Text>
-                  </View>
-                  <View style={[styles.onlineDot, char.isOnline && styles.onlineDotActive]} />
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        )}
 
         {/* Recent Conversations */}
         {conversations.length > 0 && (
@@ -170,7 +126,7 @@ const Sidebar: React.FC<DrawerContentComponentProps> = (props) => {
           <Text style={styles.logoutIcon}>🚪</Text>
           <Text style={styles.logoutText}>退出登录</Text>
         </TouchableOpacity>
-        <Text style={styles.version}>v0.1.0 · Powered by OpenClaw</Text>
+        <Text style={styles.version}>v0.3.1 · Powered by OpenClaw</Text>
       </View>
     </View>
   );
@@ -276,10 +232,6 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 1,
   },
-  sectionAction: {
-    fontSize: Typography.fontSizes.xs,
-    color: Colors.secondary,
-  },
   navItem: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -297,6 +249,10 @@ const styles = StyleSheet.create({
     borderColor: `${Colors.primary}33`,
   },
   navIcon: { fontSize: 18, width: 24, textAlign: 'center' },
+  navIconStar: {
+    fontSize: 16,
+    color: Colors.secondary,
+  },
   navLabel: {
     flex: 1,
     fontSize: Typography.fontSizes.md,
@@ -312,47 +268,6 @@ const styles = StyleSheet.create({
     height: 18,
     borderRadius: 2,
     backgroundColor: Colors.primary,
-  },
-  characterItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    marginHorizontal: Spacing.sm,
-    borderRadius: 10,
-    gap: Spacing.sm,
-  },
-  charAvatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  charAvatarText: {
-    fontSize: Typography.fontSizes.sm,
-    fontWeight: Typography.fontWeights.bold,
-    color: '#FFFFFF',
-  },
-  charInfo: { flex: 1 },
-  charName: {
-    fontSize: Typography.fontSizes.sm,
-    color: Colors.text,
-    fontWeight: Typography.fontWeights.medium,
-  },
-  charDesc: {
-    fontSize: Typography.fontSizes.xs,
-    color: Colors.placeholder,
-    marginTop: 1,
-  },
-  onlineDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: Colors.border,
-  },
-  onlineDotActive: {
-    backgroundColor: Colors.success,
   },
   recentItem: {
     flexDirection: 'row',

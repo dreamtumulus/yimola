@@ -127,6 +127,16 @@ export const charactersApi = {
     );
     return res.data.character;
   },
+
+  autoComplete: async (data: { name: string; description?: string; personality?: string; scenario?: string }) => {
+    const res = await client.post<{
+      description: string;
+      personality: string;
+      scenario: string;
+      firstMessage: string;
+    }>('/api/characters/auto-complete', data);
+    return res.data;
+  },
 };
 
 // ─── Conversations ────────────────────────────────────────────────────────────
@@ -147,6 +157,35 @@ export const conversationsApi = {
       `/api/conversations/${conversationId}/messages`,
     );
     return res.data.messages ?? [];
+  },
+
+  summon: async (conversationId: string, characterId: string) => {
+    const res = await client.post<{ conversation: Conversation }>(
+      `/api/conversations/${conversationId}/summon`,
+      { characterId },
+    );
+    return res.data.conversation;
+  },
+
+  dismiss: async (conversationId: string) => {
+    const res = await client.post<{ conversation: Conversation }>(
+      `/api/conversations/${conversationId}/dismiss`,
+    );
+    return res.data.conversation;
+  },
+};
+
+// ─── Settings ────────────────────────────────────────────────────────────────
+
+export const settingsApi = {
+  getHostSoul: async () => {
+    const res = await client.get<{ soulText: string; hostName: string }>('/api/settings/host-soul');
+    return res.data;
+  },
+
+  updateHostSoul: async (data: { soulText?: string; hostName?: string }) => {
+    const res = await client.put<{ soulText: string; hostName: string }>('/api/settings/host-soul', data);
+    return res.data;
   },
 };
 

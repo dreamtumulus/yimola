@@ -16,7 +16,7 @@ import { DrawerNavigationProp } from '@react-navigation/drawer';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { useNavigation } from '@react-navigation/native';
 import { Colors, Spacing, Typography } from '../theme/purple';
-import { charactersApi } from '../services/api';
+import { charactersApi, conversationsApi } from '../services/api';
 import { useChatStore } from '../stores/chatStore';
 import type { Character, DrawerParamList, RootStackParamList } from '../types';
 
@@ -117,9 +117,21 @@ export default function CharacterListScreen({ navigation }: Props) {
     }
   }, [search, characters]);
 
-  const handleSelect = (character: Character) => {
+  const handleSelect = async (character: Character) => {
     setActiveCharacter(character);
-    navigation.navigate('Chat', { conversationId: undefined });
+    try {
+      const conv = await conversationsApi.create({
+        title: `与 ${character.name} 的对话`,
+        characterId: character.id,
+      });
+      await conversationsApi.summon(conv.id, character.id);
+      useChatStore.getState().addConversation(conv);
+      useChatStore.getState().setActiveConversation(conv.id);
+      navigation.navigate('Chat', { conversationId: conv.id });
+    } catch {
+      // Fallback: navigate without conversation
+      navigation.navigate('Chat', { conversationId: undefined });
+    }
   };
 
   const handleDelete = (character: Character) => {

@@ -15,6 +15,16 @@ const inboundEventSchema = z.discriminatedUnion("type", [
     conversationId: z.string().min(1),
     content: z.string().min(1).max(8000),
   }),
+  z.object({
+    type: z.literal("summon_character"),
+    conversationId: z.string().min(1),
+    characterId: z.string().min(1).optional(),
+    characterName: z.string().min(1).optional(),
+  }),
+  z.object({
+    type: z.literal("dismiss_character"),
+    conversationId: z.string().min(1),
+  }),
 ]);
 
 type WsClientState = {
@@ -125,6 +135,7 @@ export const wsRoutes: FastifyPluginAsync = async (fastify) => {
                 type: "narrator_comment",
                 requestId: uuidv4(),
                 conversationId: message.conversationId,
+                comment: result.narratorComment.content,
                 message: result.narratorComment,
               });
             }
@@ -153,6 +164,66 @@ export const wsRoutes: FastifyPluginAsync = async (fastify) => {
               conversationId: message.conversationId,
               isTyping: false,
             });
+            return;
+          }
+
+          if (message.type === "summon_character") {
+            if (!message.characterId && !message.characterName) {
+              throw new Error("characterId or characterName is required");
+            }
+
+            const result = await chatEngine.summonCharacter(state.userId, message.conversationId, {
+              characterId: message.characterId,
+              characterName: message.characterName,
+            });
+
+            sendWs(ws, {
+              type: "character_summoned",
+              requestId: uuidv4(),
+              conversationId: message.conversationId,
+              conversation: result.conversation,
+            });
+
+            if (result.characterResponse) {
+              sendWs(ws, {
+                type: "character_response",
+                requestId: uuidv4(),
+                conversationId: message.conversationId,
+                message: result.characterResponse,
+              });
+            }
+
+            if (result.narratorComment) {
+              sendWs(ws, {
+                type: "narrator_comment",
+                requestId: uuidv4(),
+                conversationId: message.conversationId,
+                comment: result.narratorComment.content,
+                message: result.narratorComment,
+              });
+            }
+            return;
+          }
+
+          if (message.type === "dismiss_character") {
+            const result = await chatEngine.dismissCharacter(state.userId, message.conversationId);
+
+            sendWs(ws, {
+              type: "character_dismissed",
+              requestId: uuidv4(),
+              conversationId: message.conversationId,
+              conversation: result.conversation,
+            });
+
+            if (result.narratorComment) {
+              sendWs(ws, {
+                type: "narrator_comment",
+                requestId: uuidv4(),
+                conversationId: message.conversationId,
+                comment: result.narratorComment.content,
+                message: result.narratorComment,
+              });
+            }
           }
         } catch (error) {
           const errorMessage = error instanceof Error ? error.message : "WebSocket message error";
@@ -262,6 +333,7 @@ export function registerSocketIo(fastify: FastifyInstance): SocketIOServer {
         if (result.narratorComment) {
           io.to(room).emit("narrator_comment", {
             conversationId: room,
+            comment: result.narratorComment.content,
             message: result.narratorComment,
           });
         }
@@ -286,6 +358,92 @@ export function registerSocketIo(fastify: FastifyInstance): SocketIOServer {
         });
       } catch (error) {
         socket.emit("error", { message: error instanceof Error ? error.message : "Failed to send message" });
+      }
+    });
+
+    socket.on(
+      "summon_character",
+      async (payload: { conversationId: string; characterId?: string; characterName?: string }) => {
+        const parsed = z
+          .object({
+            conversationId: z.string().min(1),
+            characterId: z.string().min(1).optional(),
+            characterName: z.string().min(1).optional(),
+          })
+          .refine((data) => Boolean(data.characterId || data.characterName), {
+            message: "characterId or characterName is required",
+          })
+          .safeParse(payload);
+
+        if (!parsed.success) {
+          socket.emit("error", { message: "Invalid payload" });
+          return;
+        }
+
+        const room = parsed.data.conversationId;
+
+        try {
+          const result = await chatEngine.summonCharacter(socket.data.userId as string, room, {
+            characterId: parsed.data.characterId,
+            characterName: parsed.data.characterName,
+          });
+
+          io.to(room).emit("character_summoned", {
+            conversationId: room,
+            conversation: result.conversation,
+          });
+
+          if (result.characterResponse) {
+            io.to(room).emit("character_response", {
+              conversationId: room,
+              message: result.characterResponse,
+            });
+          }
+
+          if (result.narratorComment) {
+            io.to(room).emit("narrator_comment", {
+              conversationId: room,
+              comment: result.narratorComment.content,
+              message: result.narratorComment,
+            });
+          }
+        } catch (error) {
+          socket.emit("error", { message: error instanceof Error ? error.message : "Failed to summon character" });
+        }
+      },
+    );
+
+    socket.on("dismiss_character", async (payload: { conversationId: string }) => {
+      const parsed = z
+        .object({
+          conversationId: z.string().min(1),
+        })
+        .safeParse(payload);
+
+      if (!parsed.success) {
+        socket.emit("error", { message: "Invalid payload" });
+        return;
+      }
+
+      const room = parsed.data.conversationId;
+
+      try {
+        const result = await chatEngine.dismissCharacter(socket.data.userId as string, room);
+
+        io.to(room).emit("character_dismissed", {
+          conversationId: room,
+          conversation: result.conversation,
+        });
+
+        if (result.narratorComment) {
+          io.to(room).emit("narrator_comment", {
+            conversationId: room,
+            comment: result.narratorComment.content,
+            message: result.narratorComment,
+          });
+        }
+      } catch (error) {
+        socket.emit("error", { message: error instanceof Error ? error.message : "Failed to dismiss character" });
       }
     });
   });

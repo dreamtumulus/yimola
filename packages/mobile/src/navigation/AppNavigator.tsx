@@ -8,6 +8,7 @@ import Sidebar from '../components/Sidebar';
 
 // Screens
 import LoginScreen from '../screens/LoginScreen';
+import HomeScreen from '../screens/HomeScreen';
 import ChatScreen from '../screens/ChatScreen';
 import CharacterListScreen from '../screens/CharacterListScreen';
 import CharacterCreateScreen from '../screens/CharacterCreateScreen';
@@ -48,6 +49,7 @@ function DrawerNavigator() {
         swipeEdgeWidth: 50,
       }}
     >
+      <Drawer.Screen name="Home" component={HomeScreen} />
       <Drawer.Screen name="Chat" component={ChatScreen} />
       <Drawer.Screen name="Characters" component={CharacterListScreen} />
       <Drawer.Screen name="Scenarios" component={ScenarioScreen} />

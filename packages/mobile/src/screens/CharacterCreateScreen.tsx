@@ -22,40 +22,43 @@ interface Props {
   navigation: StackNavigationProp<RootStackParamList, 'CharacterCreate'>;
 }
 
-const PERSONALITY_TEMPLATES = [
-  { label: '温柔', value: '温柔体贴，善解人意，说话轻声细语，总是关心他人的感受。' },
-  { label: '霸道', value: '霸道强势，自信果断，习惯掌控一切，但内心深处渴望被理解。' },
-  { label: '冷漠', value: '沉默寡言，不轻易表达情感，外冷内热，对真正重视的人会温柔。' },
-  { label: '活泼', value: '开朗活泼，充满活力，爱笑爱闹，能给身边的人带来快乐。' },
-  { label: '神秘', value: '行事神秘，来历不明，话语中总有深意，让人捉摸不透。' },
-  { label: '腹黑', value: '表面温和，实则城府极深，善于谋略，笑里藏刀。' },
-];
-
-const AVATAR_COLORS = [
-  '#7C3AED', '#6D28D9', '#5B21B6', '#4C1D95',
-  '#8B5CF6', '#7C3AED', '#9F67FA', '#A78BFA',
-  '#2563EB', '#1D4ED8', '#6366F1', '#4F46E5',
-];
-
-function getInitialColor(name: string): string {
-  if (!name) return AVATAR_COLORS[0];
-  return AVATAR_COLORS[name.charCodeAt(0) % AVATAR_COLORS.length];
-}
-
 export default function CharacterCreateScreen({ navigation }: Props) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [personality, setPersonality] = useState('');
   const [scenario, setScenario] = useState('');
   const [firstMessage, setFirstMessage] = useState('');
-  const [selectedColor, setSelectedColor] = useState(AVATAR_COLORS[0]);
   const [loading, setLoading] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiGenerated, setAiGenerated] = useState(false);
 
   const setCharactersInStore = useChatStore((s) => s.setCharacters);
   const storeChars = useChatStore((s) => s.characters);
 
-  const handleTemplateSelect = (template: typeof PERSONALITY_TEMPLATES[0]) => {
-    setPersonality(template.value);
+  const handleAutoGenerate = async () => {
+    if (!name.trim()) {
+      Alert.alert('提示', '请先输入角色名称');
+      return;
+    }
+    setAiLoading(true);
+    setAiGenerated(false);
+    try {
+      const result = await charactersApi.autoComplete({
+        name: name.trim(),
+        description: description.trim() || undefined,
+        personality: personality.trim() || undefined,
+        scenario: scenario.trim() || undefined,
+      });
+      setDescription(result.description);
+      setPersonality(result.personality);
+      setScenario(result.scenario);
+      setFirstMessage(result.firstMessage);
+      setAiGenerated(true);
+    } catch (err: any) {
+      Alert.alert('生成失败', err.message ?? '请稍后重试');
+    } finally {
+      setAiLoading(false);
+    }
   };
 
   const handleCreate = async () => {
@@ -72,17 +75,20 @@ export default function CharacterCreateScreen({ navigation }: Props) {
         scenario: scenario.trim(),
         firstMessage: firstMessage.trim(),
       });
-      // Update local store
       setCharactersInStore([character, ...storeChars]);
       Alert.alert('创建成功', `角色「${character.name}」已创建！`, [
-        { text: '开始聊天', onPress: () => {
-          useChatStore.getState().setActiveCharacter(character);
-          navigation.goBack();
-        }},
-        { text: '继续创建', onPress: () => {
-          setName(''); setDescription(''); setPersonality('');
-          setScenario(''); setFirstMessage('');
-        }},
+        {
+          text: '开始聊天', onPress: () => {
+            useChatStore.getState().setActiveCharacter(character);
+            navigation.goBack();
+          },
+        },
+        {
+          text: '继续创建', onPress: () => {
+            setName(''); setDescription(''); setPersonality('');
+            setScenario(''); setFirstMessage(''); setAiGenerated(false);
+          },
+        },
       ]);
     } catch (err: any) {
       Alert.alert('创建失败', err.message ?? '请稍后重试');
@@ -91,18 +97,10 @@ export default function CharacterCreateScreen({ navigation }: Props) {
     }
   };
 
-  const handleImportCard = () => {
-    Alert.alert(
-      '导入 SillyTavern 角色卡',
-      '通过分享功能将角色卡文件发送到 Yimola',
-      [
-        { text: '了解', style: 'cancel' },
-      ],
-    );
-  };
-
   const avatarInitial = name.trim().charAt(0) || '?';
-  const avatarColor = name.trim() ? getInitialColor(name.trim()) : selectedColor;
+  const hue = name.trim() ? name.charCodeAt(0) % 60 : 0;
+  const avatarColor = `hsl(${260 + hue}, 65%, 45%)`;
+  const hasDetails = description || personality || scenario || firstMessage;
 
   return (
     <KeyboardAvoidingView
@@ -122,9 +120,9 @@ export default function CharacterCreateScreen({ navigation }: Props) {
         </TouchableOpacity>
         <Text style={styles.headerTitle}>创建角色</Text>
         <TouchableOpacity
-          style={[styles.createBtn, loading && styles.createBtnDisabled]}
+          style={[styles.createBtn, (loading || !name.trim()) && styles.createBtnDisabled]}
           onPress={handleCreate}
-          disabled={loading}
+          disabled={loading || !name.trim()}
           activeOpacity={0.8}
         >
           {loading
@@ -145,75 +143,70 @@ export default function CharacterCreateScreen({ navigation }: Props) {
             <Text style={styles.avatarText}>{avatarInitial}</Text>
           </View>
           <Text style={styles.avatarHint}>头像自动根据名称生成</Text>
-
-          {/* Color picker */}
-          <View style={styles.colorRow}>
-            {AVATAR_COLORS.map((color) => (
-              <TouchableOpacity
-                key={color}
-                style={[styles.colorDot, { backgroundColor: color }, selectedColor === color && styles.colorDotSelected]}
-                onPress={() => setSelectedColor(color)}
-                activeOpacity={0.8}
-              />
-            ))}
-          </View>
         </View>
 
         <View style={styles.form}>
-          {/* Name */}
-          <View style={styles.field}>
-            <Text style={styles.label}>角色名称 *</Text>
-            <TextInput
-              style={styles.input}
-              value={name}
-              onChangeText={setName}
-              placeholder="例：王语嫣、段誉..."
-              placeholderTextColor={Colors.placeholder}
-              maxLength={30}
-            />
+          {/* Step 1: Name + AI button */}
+          <View style={styles.nameRow}>
+            <View style={styles.nameField}>
+              <Text style={styles.label}>角色名称 *</Text>
+              <TextInput
+                style={styles.input}
+                value={name}
+                onChangeText={(v) => { setName(v); setAiGenerated(false); }}
+                placeholder="例：王语嫣、段誉..."
+                placeholderTextColor={Colors.placeholder}
+                maxLength={30}
+              />
+            </View>
           </View>
 
-          {/* Description */}
+          {/* AI auto-generate button */}
+          <TouchableOpacity
+            style={[styles.aiBtn, (!name.trim() || aiLoading) && styles.aiBtnDisabled]}
+            onPress={handleAutoGenerate}
+            disabled={!name.trim() || aiLoading}
+            activeOpacity={0.8}
+          >
+            {aiLoading ? (
+              <>
+                <ActivityIndicator size="small" color={Colors.secondary} />
+                <Text style={styles.aiBtnText}>AI 正在构思角色设定...</Text>
+              </>
+            ) : (
+              <>
+                <Text style={styles.aiBtnIcon}>✨</Text>
+                <Text style={styles.aiBtnText}>AI 自动生成</Text>
+                {aiGenerated && <Text style={styles.aiGeneratedBadge}>已生成</Text>}
+              </>
+            )}
+          </TouchableOpacity>
+
+          {/* Fields — always visible but highlighted after AI generation */}
           <View style={styles.field}>
-            <Text style={styles.label}>角色描述</Text>
+            <View style={styles.labelRow}>
+              <Text style={styles.label}>角色描述</Text>
+              {aiGenerated && description ? <Text style={styles.aiHint}>AI 已生成，可修改</Text> : null}
+            </View>
             <TextInput
-              style={[styles.input, styles.textarea]}
+              style={[styles.input, styles.textarea, aiGenerated && description ? styles.inputAiHighlight : null]}
               value={description}
               onChangeText={setDescription}
               placeholder="描述角色的外貌、身份、背景故事..."
               placeholderTextColor={Colors.placeholder}
               multiline
-              numberOfLines={3}
-              maxLength={500}
+              numberOfLines={4}
+              maxLength={600}
             />
           </View>
 
-          {/* Personality */}
           <View style={styles.field}>
-            <Text style={styles.label}>性格特点</Text>
-            {/* Template chips */}
-            <View style={styles.templateRow}>
-              {PERSONALITY_TEMPLATES.map((tpl) => (
-                <TouchableOpacity
-                  key={tpl.label}
-                  style={[
-                    styles.templateChip,
-                    personality === tpl.value && styles.templateChipActive,
-                  ]}
-                  onPress={() => handleTemplateSelect(tpl)}
-                  activeOpacity={0.75}
-                >
-                  <Text style={[
-                    styles.templateChipText,
-                    personality === tpl.value && styles.templateChipTextActive,
-                  ]}>
-                    {tpl.label}
-                  </Text>
-                </TouchableOpacity>
-              ))}
+            <View style={styles.labelRow}>
+              <Text style={styles.label}>性格特点</Text>
+              {aiGenerated && personality ? <Text style={styles.aiHint}>AI 已生成，可修改</Text> : null}
             </View>
             <TextInput
-              style={[styles.input, styles.textarea]}
+              style={[styles.input, styles.textarea, aiGenerated && personality ? styles.inputAiHighlight : null]}
               value={personality}
               onChangeText={setPersonality}
               placeholder="描述角色的性格、说话风格、行为模式..."
@@ -224,11 +217,13 @@ export default function CharacterCreateScreen({ navigation }: Props) {
             />
           </View>
 
-          {/* Scenario */}
           <View style={styles.field}>
-            <Text style={styles.label}>角色场景</Text>
+            <View style={styles.labelRow}>
+              <Text style={styles.label}>角色场景</Text>
+              {aiGenerated && scenario ? <Text style={styles.aiHint}>AI 已生成，可修改</Text> : null}
+            </View>
             <TextInput
-              style={[styles.input, styles.textarea]}
+              style={[styles.input, styles.textarea, aiGenerated && scenario ? styles.inputAiHighlight : null]}
               value={scenario}
               onChangeText={setScenario}
               placeholder="描述角色所处的世界或特定场景..."
@@ -239,11 +234,13 @@ export default function CharacterCreateScreen({ navigation }: Props) {
             />
           </View>
 
-          {/* First Message */}
           <View style={styles.field}>
-            <Text style={styles.label}>开场白</Text>
+            <View style={styles.labelRow}>
+              <Text style={styles.label}>开场白</Text>
+              {aiGenerated && firstMessage ? <Text style={styles.aiHint}>AI 已生成，可修改</Text> : null}
+            </View>
             <TextInput
-              style={[styles.input, styles.textarea]}
+              style={[styles.input, styles.textarea, aiGenerated && firstMessage ? styles.inputAiHighlight : null]}
               value={firstMessage}
               onChangeText={setFirstMessage}
               placeholder="角色与用户初次相遇时说的第一句话..."
@@ -254,22 +251,8 @@ export default function CharacterCreateScreen({ navigation }: Props) {
             />
           </View>
 
-          {/* Import Card Option */}
-          <TouchableOpacity
-            style={styles.importBtn}
-            onPress={handleImportCard}
-            activeOpacity={0.75}
-          >
-            <Text style={styles.importIcon}>📥</Text>
-            <View style={styles.importTextGroup}>
-              <Text style={styles.importTitle}>导入 SillyTavern 角色卡</Text>
-              <Text style={styles.importDesc}>支持 V2 格式 JSON / PNG</Text>
-            </View>
-            <Text style={styles.importArrow}>›</Text>
-          </TouchableOpacity>
-
-          {/* Preview Card */}
-          {name.trim() && (
+          {/* Preview */}
+          {name.trim() && hasDetails && (
             <View style={styles.previewCard}>
               <Text style={styles.previewLabel}>预览</Text>
               <View style={styles.previewContent}>
@@ -279,17 +262,13 @@ export default function CharacterCreateScreen({ navigation }: Props) {
                 <View style={styles.previewInfo}>
                   <Text style={styles.previewName}>{name}</Text>
                   {personality ? (
-                    <Text style={styles.previewPersonality} numberOfLines={2}>
-                      {personality}
-                    </Text>
+                    <Text style={styles.previewPersonality} numberOfLines={2}>{personality}</Text>
                   ) : null}
                 </View>
               </View>
               {firstMessage ? (
                 <View style={styles.previewMsg}>
-                  <Text style={styles.previewMsgText} numberOfLines={3}>
-                    「{firstMessage}」
-                  </Text>
+                  <Text style={styles.previewMsgText} numberOfLines={3}>「{firstMessage}」</Text>
                 </View>
               ) : null}
             </View>
@@ -315,14 +294,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
   },
-  cancelBtn: {
-    paddingVertical: Spacing.xs,
-    paddingRight: Spacing.sm,
-  },
-  cancelText: {
-    fontSize: Typography.fontSizes.md,
-    color: Colors.textSecondary,
-  },
+  cancelBtn: { paddingVertical: Spacing.xs, paddingRight: Spacing.sm },
+  cancelText: { fontSize: Typography.fontSizes.md, color: Colors.textSecondary },
   headerTitle: {
     fontSize: Typography.fontSizes.lg,
     fontWeight: Typography.fontWeights.semibold,
@@ -336,7 +309,7 @@ const styles = StyleSheet.create({
     minWidth: 56,
     alignItems: 'center',
   },
-  createBtnDisabled: { opacity: 0.6 },
+  createBtnDisabled: { opacity: 0.4 },
   createText: {
     fontSize: Typography.fontSizes.md,
     color: '#FFFFFF',
@@ -367,36 +340,25 @@ const styles = StyleSheet.create({
     fontWeight: Typography.fontWeights.bold,
     color: '#FFFFFF',
   },
-  avatarHint: {
-    fontSize: Typography.fontSizes.xs,
-    color: Colors.placeholder,
-  },
-  colorRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-  },
-  colorDot: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 2,
-    borderColor: 'transparent',
-  },
-  colorDotSelected: {
-    borderColor: '#FFFFFF',
-    transform: [{ scale: 1.15 }],
-  },
-  form: {
-    paddingHorizontal: Spacing.md,
-    gap: Spacing.md,
-  },
+  avatarHint: { fontSize: Typography.fontSizes.xs, color: Colors.placeholder },
+  form: { paddingHorizontal: Spacing.md, gap: Spacing.md },
+  nameRow: { gap: Spacing.sm },
+  nameField: { gap: Spacing.xs },
   field: { gap: Spacing.xs },
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
   label: {
     fontSize: Typography.fontSizes.sm,
     color: Colors.textSecondary,
     fontWeight: Typography.fontWeights.medium,
+  },
+  aiHint: {
+    fontSize: Typography.fontSizes.xs,
+    color: Colors.secondary,
+    fontStyle: 'italic',
   },
   input: {
     backgroundColor: Colors.surface,
@@ -408,60 +370,46 @@ const styles = StyleSheet.create({
     fontSize: Typography.fontSizes.md,
     color: Colors.text,
   },
+  inputAiHighlight: {
+    borderColor: `${Colors.primary}66`,
+    backgroundColor: `${Colors.primary}08`,
+  },
   textarea: {
     height: 90,
     textAlignVertical: 'top',
     paddingTop: Spacing.sm + 2,
   },
-  templateRow: {
+  // AI button
+  aiBtn: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'center',
     gap: Spacing.sm,
-    marginBottom: Spacing.sm,
-  },
-  templateChip: {
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.xs + 2,
-    borderRadius: 10,
-    backgroundColor: Colors.surface,
+    backgroundColor: `${Colors.primary}22`,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: `${Colors.primary}55`,
+    borderRadius: 14,
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.lg,
   },
-  templateChipActive: {
-    backgroundColor: `${Colors.primary}33`,
-    borderColor: Colors.primary,
-  },
-  templateChipText: {
-    fontSize: Typography.fontSizes.sm,
-    color: Colors.textSecondary,
-  },
-  templateChipTextActive: {
+  aiBtnDisabled: { opacity: 0.4 },
+  aiBtnIcon: { fontSize: 18 },
+  aiBtnText: {
+    fontSize: Typography.fontSizes.md,
     color: Colors.secondary,
     fontWeight: Typography.fontWeights.semibold,
   },
-  importBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.surface,
-    borderRadius: 14,
-    padding: Spacing.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    gap: Spacing.md,
-  },
-  importIcon: { fontSize: 24 },
-  importTextGroup: { flex: 1 },
-  importTitle: {
-    fontSize: Typography.fontSizes.md,
-    color: Colors.text,
-    fontWeight: Typography.fontWeights.medium,
-  },
-  importDesc: {
+  aiGeneratedBadge: {
     fontSize: Typography.fontSizes.xs,
-    color: Colors.placeholder,
-    marginTop: 2,
+    color: Colors.success,
+    backgroundColor: `${Colors.success}22`,
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderWidth: 1,
+    borderColor: `${Colors.success}44`,
   },
-  importArrow: { fontSize: 22, color: Colors.border },
+  // Preview
   previewCard: {
     backgroundColor: Colors.surface,
     borderRadius: 16,
@@ -477,11 +425,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 1,
   },
-  previewContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-  },
+  previewContent: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   previewAvatar: {
     width: 48,
     height: 48,

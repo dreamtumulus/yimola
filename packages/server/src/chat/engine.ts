@@ -23,6 +23,17 @@ export type SendMessageResult = {
   scenarioNarration?: Message;
 };
 
+export type SummonCharacterResult = {
+  conversation: ConversationWithActiveCharacter;
+  characterResponse?: Message;
+  narratorComment?: Message;
+};
+
+export type DismissCharacterResult = {
+  conversation: ConversationWithActiveCharacter;
+  narratorComment?: Message;
+};
+
 export class ChatEngine {
   async listConversations(userId: string): Promise<ConversationWithCharacter[]> {
     return prisma.conversation.findMany({
@@ -62,6 +73,7 @@ export class ChatEngine {
       data: {
         userId,
         characterId: characterId ?? null,
+        activeCharacterId: characterId ?? null,
         title: title?.trim() || `与 ${charName} 的对话`,
       },
     });
@@ -162,24 +174,109 @@ export class ChatEngine {
     userId: string,
     conversationId: string,
     characterLookup: { characterId?: string; characterName?: string },
-  ): Promise<ConversationWithActiveCharacter> {
+  ): Promise<SummonCharacterResult> {
     const conversation = await this.ensureConversationOwnership(userId, conversationId);
     const character = characterLookup.characterId
       ? await this.findCharacterForUserById(userId, characterLookup.characterId)
       : await this.findCharacterForUser(userId, characterLookup.characterName);
 
-    return (prisma.conversation as any).update({
-      where: { id: conversation.id },
-      data: { activeCharacterId: character.id },
+    const hasCharacterMessage = await prisma.message.findFirst({
+      where: {
+        conversationId: conversation.id,
+        role: MessageRole.ASSISTANT,
+        characterName: character.name,
+      },
+      select: { id: true },
     });
+
+    const summonedText = hasCharacterMessage
+      ? (
+          await orchestrator.invokeCharacterAgent(
+            character.id,
+            "请以角色身份继续当前对话，并对主人做一句简短回应。",
+            conversation.id,
+          )
+        ).response
+      : (character.firstMessage?.trim() ?? "");
+
+    const fallbackText =
+      summonedText.length > 0
+        ? summonedText
+        : (
+            await orchestrator.invokeCharacterAgent(
+              character.id,
+              "请以角色身份做一段首次出场自我介绍，语气自然。",
+              conversation.id,
+            )
+          ).response;
+
+    const narratorText = await orchestrator.generateNarration(character.name, fallbackText, userId);
+
+    const result = await prisma.$transaction(async (tx) => {
+      const updatedConversation = (await (tx.conversation as any).update({
+        where: { id: conversation.id },
+        data: {
+          activeCharacterId: character.id,
+          updatedAt: new Date(),
+        },
+      })) as ConversationWithActiveCharacter;
+
+      const characterResponse = await tx.message.create({
+        data: {
+          conversationId: conversation.id,
+          role: MessageRole.ASSISTANT,
+          content: fallbackText,
+          characterName: character.name,
+        },
+      });
+
+      const narratorComment = narratorText
+        ? await tx.message.create({
+            data: {
+              conversationId: conversation.id,
+              role: MessageRole.NARRATOR,
+              content: narratorText,
+              characterName: "Narrator",
+            },
+          })
+        : undefined;
+
+      return {
+        conversation: updatedConversation,
+        characterResponse,
+        narratorComment,
+      };
+    });
+
+    return result;
   }
 
-  async dismissCharacter(userId: string, conversationId: string): Promise<ConversationWithActiveCharacter> {
+  async dismissCharacter(userId: string, conversationId: string): Promise<DismissCharacterResult> {
     const conversation = await this.ensureConversationOwnership(userId, conversationId);
-    return (prisma.conversation as any).update({
-      where: { id: conversation.id },
-      data: { activeCharacterId: null },
+    const narratorText = "旁白：角色已退场，对话切回主持人。";
+
+    const result = await prisma.$transaction(async (tx) => {
+      const updatedConversation = (await (tx.conversation as any).update({
+        where: { id: conversation.id },
+        data: { activeCharacterId: null, updatedAt: new Date() },
+      })) as ConversationWithActiveCharacter;
+
+      const narratorComment = await tx.message.create({
+        data: {
+          conversationId: conversation.id,
+          role: MessageRole.NARRATOR,
+          content: narratorText,
+          characterName: "Narrator",
+        },
+      });
+
+      return {
+        conversation: updatedConversation,
+        narratorComment,
+      };
     });
+
+    return result;
   }
 
   private async resolveIntent(
@@ -214,14 +311,44 @@ export class ChatEngine {
         where: { id: conversation.id },
         data: { activeCharacterId: character.id },
       });
-      const characterReply = await orchestrator.invokeCharacterAgent(character.id, content, conversation.id);
-      const narratorComment = await orchestrator.generateNarration(characterReply.name, characterReply.response, userId);
+
+      const hasCharacterMessage = await prisma.message.findFirst({
+        where: {
+          conversationId: conversation.id,
+          role: MessageRole.ASSISTANT,
+          characterName: character.name,
+        },
+        select: { id: true },
+      });
+
+      const characterText = hasCharacterMessage
+        ? (
+            await orchestrator.invokeCharacterAgent(
+              character.id,
+              "请以角色身份继续当前对话，并对主人做一句简短回应。",
+              conversation.id,
+            )
+          ).response
+        : (character.firstMessage?.trim() ?? "");
+
+      const responseText =
+        characterText.length > 0
+          ? characterText
+          : (
+              await orchestrator.invokeCharacterAgent(
+                character.id,
+                "请以角色身份做一段首次出场自我介绍，语气自然。",
+                conversation.id,
+              )
+            ).response;
+
+      const narratorComment = await orchestrator.generateNarration(character.name, responseText, userId);
 
       return {
-        hostResponse: `主人，已召唤 ${characterReply.name}。`,
+        hostResponse: `主人，已召唤 ${character.name}。`,
         characterResponse: {
-          content: characterReply.response,
-          characterName: characterReply.name,
+          content: responseText,
+          characterName: character.name,
         },
         narratorComment,
       };

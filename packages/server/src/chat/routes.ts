@@ -69,8 +69,8 @@ export const chatRoutes: FastifyPluginAsync = async (fastify) => {
     }
 
     try {
-      const conversation = await chatEngine.summonCharacter(request.user.id, params.data.id, body.data);
-      return { conversation };
+      const result = await chatEngine.summonCharacter(request.user.id, params.data.id, body.data);
+      return result;
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to summon character";
       return reply.code(404).send({ error: message });
@@ -84,8 +84,8 @@ export const chatRoutes: FastifyPluginAsync = async (fastify) => {
     }
 
     try {
-      const conversation = await chatEngine.dismissCharacter(request.user.id, params.data.id);
-      return { conversation };
+      const result = await chatEngine.dismissCharacter(request.user.id, params.data.id);
+      return result;
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to dismiss character";
       return reply.code(404).send({ error: message });

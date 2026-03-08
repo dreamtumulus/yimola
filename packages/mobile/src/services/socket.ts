@@ -64,6 +64,10 @@ class SocketService {
     this.socket?.emit('summon_character', { conversationId, characterId });
   }
 
+  dismissCharacter(conversationId: string): void {
+    this.socket?.emit('dismiss_character', { conversationId });
+  }
+
   private async sendViaHttp(conversationId: string, content: string): Promise<void> {
     try {
       const token = useAuthStore.getState().token;
