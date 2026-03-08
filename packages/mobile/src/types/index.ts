@@ -15,6 +15,7 @@ export interface Character {
   firstMessage: string;
   avatar?: string;
   isBuiltin: boolean;
+  isOnline?: boolean;
   cardData?: SillyTavernCard;
 }
 
@@ -37,6 +38,8 @@ export interface Message {
   role: MessageRole;
   content: string;
   characterName?: string;
+  isHost?: boolean;
+  hostCommentary?: string;
   createdAt: string;
 }
 
@@ -76,6 +79,9 @@ export interface ApiResponse<T> {
 export type RootStackParamList = {
   Login: undefined;
   Main: undefined;
+  CharacterCreate: undefined;
+  CharacterDetail: { characterId: string };
+  ScenarioCreate: undefined;
 };
 
 export type DrawerParamList = {
@@ -91,10 +97,24 @@ export interface SocketMessage {
   content: string;
   role: MessageRole;
   characterName?: string;
+  isHost?: boolean;
+  hostCommentary?: string;
 }
 
 export interface SocketTypingEvent {
   conversationId: string;
   characterName?: string;
   isTyping: boolean;
+}
+
+export interface SocketIntentEvent {
+  conversationId: string;
+  intent: string;
+  parameters?: Record<string, unknown>;
+}
+
+export interface QueuedMessage {
+  conversationId: string;
+  content: string;
+  timestamp: number;
 }

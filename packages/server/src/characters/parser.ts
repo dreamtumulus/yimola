@@ -1,4 +1,5 @@
-import { inflateSync } from "node:zlib";
+﻿import { inflateSync } from "node:zlib";
+import { parseSillyTavernCardV2 } from "../agents/silly-tavern-compat";
 
 export type ParsedCard = {
   name: string;
@@ -93,19 +94,15 @@ function getString(value: unknown): string | undefined {
 }
 
 export function normalizeSillyTavernCard(card: Record<string, unknown>): ParsedCard {
+  const normalized = parseSillyTavernCardV2(card);
   const data = (card.data ?? card) as Record<string, unknown>;
-  const name = getString(data.name) ?? getString(card.name) ?? "Unnamed Character";
 
   return {
-    name,
-    description: getString(data.description) ?? getString(card.description),
-    personality: getString(data.personality) ?? getString(card.personality),
-    scenario: getString(data.scenario) ?? getString(card.scenario),
-    firstMessage:
-      getString(data.first_mes) ??
-      getString(data.first_message) ??
-      getString(card.first_mes) ??
-      getString(card.first_message),
+    name: normalized.name,
+    description: normalized.description,
+    personality: normalized.personality,
+    scenario: normalized.scenario,
+    firstMessage: normalized.firstMes,
     avatar: getString(data.avatar) ?? getString(card.avatar),
     worldInfo: data.character_book ?? card.character_book ?? data.world_info ?? card.world_info,
     cardData: card,
@@ -153,3 +150,4 @@ export function parseSillyTavernCardFromPng(buffer: Buffer): ParsedCard {
 
   throw new Error("No embedded SillyTavern card metadata found in PNG");
 }
+

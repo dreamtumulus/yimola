@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyPluginAsync } from "fastify";
+﻿import type { FastifyInstance, FastifyPluginAsync } from "fastify";
 import type { WebSocket } from "ws";
 import { Server as SocketIOServer } from "socket.io";
 import { v4 as uuidv4 } from "uuid";
@@ -76,13 +76,70 @@ export const wsRoutes: FastifyPluginAsync = async (fastify) => {
           }
 
           if (message.type === "send_message") {
+            sendWs(ws, {
+              type: "host_typing",
+              requestId: uuidv4(),
+              conversationId: message.conversationId,
+              isTyping: true,
+            });
+
             const result = await chatEngine.sendUserMessage(state.userId, message.conversationId, message.content);
+
+            sendWs(ws, {
+              type: "intent_detected",
+              requestId: uuidv4(),
+              conversationId: message.conversationId,
+              intent: result.intent,
+            });
+
+            if (result.characterResponse) {
+              sendWs(ws, {
+                type: "character_typing",
+                requestId: uuidv4(),
+                conversationId: message.conversationId,
+                characterName: result.characterResponse.characterName,
+                isTyping: true,
+              });
+
+              sendWs(ws, {
+                type: "character_response",
+                requestId: uuidv4(),
+                conversationId: message.conversationId,
+                message: result.characterResponse,
+              });
+
+              sendWs(ws, {
+                type: "character_typing",
+                requestId: uuidv4(),
+                conversationId: message.conversationId,
+                characterName: result.characterResponse.characterName,
+                isTyping: false,
+              });
+            }
+
+            if (result.scenarioNarration) {
+              sendWs(ws, {
+                type: "scenario_narration",
+                requestId: uuidv4(),
+                conversationId: message.conversationId,
+                narration: result.scenarioNarration,
+              });
+            }
+
             sendWs(ws, {
               type: "message",
               requestId: uuidv4(),
               conversationId: message.conversationId,
               userMessage: result.userMessage,
               assistantMessage: result.assistantMessage,
+              intent: result.intent,
+            });
+
+            sendWs(ws, {
+              type: "host_typing",
+              requestId: uuidv4(),
+              conversationId: message.conversationId,
+              isTyping: false,
             });
           }
         } catch (error) {
@@ -152,17 +209,57 @@ export function registerSocketIo(fastify: FastifyInstance): SocketIOServer {
         return;
       }
 
-      try {
-        const result = await chatEngine.sendUserMessage(
-          socket.data.userId as string,
-          parsed.data.conversationId,
-          parsed.data.content,
-        );
+      const room = parsed.data.conversationId;
 
-        io.to(parsed.data.conversationId).emit("message", {
-          conversationId: parsed.data.conversationId,
+      try {
+        io.to(room).emit("host_typing", {
+          conversationId: room,
+          isTyping: true,
+        });
+
+        const result = await chatEngine.sendUserMessage(socket.data.userId as string, room, parsed.data.content);
+
+        io.to(room).emit("intent_detected", {
+          conversationId: room,
+          intent: result.intent,
+        });
+
+        if (result.characterResponse) {
+          io.to(room).emit("character_typing", {
+            conversationId: room,
+            characterName: result.characterResponse.characterName,
+            isTyping: true,
+          });
+
+          io.to(room).emit("character_response", {
+            conversationId: room,
+            message: result.characterResponse,
+          });
+
+          io.to(room).emit("character_typing", {
+            conversationId: room,
+            characterName: result.characterResponse.characterName,
+            isTyping: false,
+          });
+        }
+
+        if (result.scenarioNarration) {
+          io.to(room).emit("scenario_narration", {
+            conversationId: room,
+            narration: result.scenarioNarration,
+          });
+        }
+
+        io.to(room).emit("message", {
+          conversationId: room,
           userMessage: result.userMessage,
           assistantMessage: result.assistantMessage,
+          intent: result.intent,
+        });
+
+        io.to(room).emit("host_typing", {
+          conversationId: room,
+          isTyping: false,
         });
       } catch (error) {
         socket.emit("error", { message: error instanceof Error ? error.message : "Failed to send message" });
@@ -172,3 +269,4 @@ export function registerSocketIo(fastify: FastifyInstance): SocketIOServer {
 
   return io;
 }
+

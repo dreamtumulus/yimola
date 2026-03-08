@@ -10,6 +10,7 @@ import Sidebar from '../components/Sidebar';
 import LoginScreen from '../screens/LoginScreen';
 import ChatScreen from '../screens/ChatScreen';
 import CharacterListScreen from '../screens/CharacterListScreen';
+import CharacterCreateScreen from '../screens/CharacterCreateScreen';
 import ScenarioScreen from '../screens/ScenarioScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 
@@ -65,7 +66,14 @@ export default function AppNavigator() {
     <NavigationContainer theme={navigationTheme}>
       <Stack.Navigator screenOptions={{ headerShown: false, gestureEnabled: false }}>
         {isAuthenticated ? (
-          <Stack.Screen name="Main" component={DrawerNavigator} />
+          <>
+            <Stack.Screen name="Main" component={DrawerNavigator} />
+            <Stack.Screen
+              name="CharacterCreate"
+              component={CharacterCreateScreen}
+              options={{ gestureEnabled: true, presentation: 'modal' }}
+            />
+          </>
         ) : (
           <Stack.Screen name="Login" component={LoginScreen} />
         )}

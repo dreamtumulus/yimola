@@ -5,9 +5,8 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
-  Image,
 } from 'react-native';
-import { DrawerContentScrollView, DrawerContentComponentProps } from '@react-navigation/drawer';
+import { DrawerContentComponentProps } from '@react-navigation/drawer';
 import { Colors, Spacing, Typography } from '../theme/purple';
 import { useAuthStore } from '../stores/authStore';
 import { useChatStore } from '../stores/chatStore';
@@ -16,14 +15,13 @@ interface NavItem {
   label: string;
   icon: string;
   screen: string;
-  description: string;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { label: '聊天', icon: '💬', screen: 'Chat', description: 'AI companion chat' },
-  { label: '角色', icon: '🎭', screen: 'Characters', description: 'Character gallery' },
-  { label: '剧本', icon: '📖', screen: 'Scenarios', description: 'Roleplay scenarios' },
-  { label: '设置', icon: '⚙️', screen: 'Settings', description: 'App settings' },
+  { label: '聊天', icon: '💬', screen: 'Chat' },
+  { label: '角色', icon: '🎭', screen: 'Characters' },
+  { label: '剧本', icon: '📖', screen: 'Scenarios' },
+  { label: '设置', icon: '⚙️', screen: 'Settings' },
 ];
 
 const Sidebar: React.FC<DrawerContentComponentProps> = (props) => {
@@ -31,15 +29,20 @@ const Sidebar: React.FC<DrawerContentComponentProps> = (props) => {
   const user = useAuthStore((s) => s.user);
   const clearAuth = useAuthStore((s) => s.clearAuth);
   const conversations = useChatStore((s) => s.conversations);
+  const characters = useChatStore((s) => s.characters);
+  const setActiveCharacter = useChatStore((s) => s.setActiveCharacter);
+  const setActiveConversation = useChatStore((s) => s.setActiveConversation);
 
   const activeRoute = state.routeNames[state.index];
 
-  const handleNavPress = (screen: string) => {
-    navigation.navigate(screen);
-  };
-
   const handleLogout = async () => {
     await clearAuth();
+  };
+
+  const handleSummonCharacter = (character: (typeof characters)[0]) => {
+    setActiveCharacter(character);
+    navigation.navigate('Chat', { conversationId: undefined });
+    navigation.closeDrawer();
   };
 
   return (
@@ -72,32 +75,66 @@ const Sidebar: React.FC<DrawerContentComponentProps> = (props) => {
 
       <View style={styles.divider} />
 
-      {/* Navigation Items */}
-      <ScrollView style={styles.nav} showsVerticalScrollIndicator={false}>
-        {NAV_ITEMS.map((item) => {
-          const isActive = activeRoute === item.screen;
-          return (
-            <TouchableOpacity
-              key={item.screen}
-              style={[styles.navItem, isActive && styles.navItemActive]}
-              onPress={() => handleNavPress(item.screen)}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.navIcon}>{item.icon}</Text>
-              <View style={styles.navTextContainer}>
+      <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
+        {/* Main Navigation */}
+        <View style={styles.section}>
+          {NAV_ITEMS.map((item) => {
+            const isActive = activeRoute === item.screen;
+            return (
+              <TouchableOpacity
+                key={item.screen}
+                style={[styles.navItem, isActive && styles.navItemActive]}
+                onPress={() => navigation.navigate(item.screen)}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.navIcon}>{item.icon}</Text>
                 <Text style={[styles.navLabel, isActive && styles.navLabelActive]}>
                   {item.label}
                 </Text>
-                <Text style={styles.navDescription}>{item.description}</Text>
-              </View>
-              {isActive && <View style={styles.activeIndicator} />}
-            </TouchableOpacity>
-          );
-        })}
+                {isActive && <View style={styles.activeIndicator} />}
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        {/* Active Characters with online indicators + quick-summon */}
+        {characters.length > 0 && (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>角色</Text>
+              <TouchableOpacity onPress={() => navigation.navigate('Characters')}>
+                <Text style={styles.sectionAction}>全部</Text>
+              </TouchableOpacity>
+            </View>
+            {characters.slice(0, 6).map((char) => {
+              const hue = (char.name.charCodeAt(0) ?? 0) % 60;
+              const avatarBg = `hsl(${260 + hue}, 65%, 40%)`;
+              return (
+                <TouchableOpacity
+                  key={char.id}
+                  style={styles.characterItem}
+                  onPress={() => handleSummonCharacter(char)}
+                  activeOpacity={0.7}
+                >
+                  <View style={[styles.charAvatar, { backgroundColor: avatarBg }]}>
+                    <Text style={styles.charAvatarText}>{char.name.charAt(0)}</Text>
+                  </View>
+                  <View style={styles.charInfo}>
+                    <Text style={styles.charName} numberOfLines={1}>{char.name}</Text>
+                    <Text style={styles.charDesc} numberOfLines={1}>
+                      {char.personality || char.description || ''}
+                    </Text>
+                  </View>
+                  <View style={[styles.onlineDot, char.isOnline && styles.onlineDotActive]} />
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
 
         {/* Recent Conversations */}
         {conversations.length > 0 && (
-          <>
+          <View style={styles.section}>
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>最近对话</Text>
             </View>
@@ -106,8 +143,9 @@ const Sidebar: React.FC<DrawerContentComponentProps> = (props) => {
                 key={conv.id}
                 style={styles.recentItem}
                 onPress={() => {
-                  useChatStore.getState().setActiveConversation(conv.id);
+                  setActiveConversation(conv.id);
                   navigation.navigate('Chat', { conversationId: conv.id });
+                  navigation.closeDrawer();
                 }}
                 activeOpacity={0.7}
               >
@@ -117,7 +155,7 @@ const Sidebar: React.FC<DrawerContentComponentProps> = (props) => {
                 </Text>
               </TouchableOpacity>
             ))}
-          </>
+          </View>
         )}
       </ScrollView>
 
@@ -154,18 +192,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
-    marginBottom: Spacing.lg,
+    marginBottom: Spacing.md,
   },
   logoCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
+    width: 32,
+    height: 32,
+    borderRadius: 9,
     backgroundColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   logoText: {
-    fontSize: Typography.fontSizes.xl,
+    fontSize: Typography.fontSizes.lg,
     fontWeight: Typography.fontWeights.bold,
     color: '#FFFFFF',
   },
@@ -186,9 +224,9 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   userAvatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
@@ -198,9 +236,7 @@ const styles = StyleSheet.create({
     fontWeight: Typography.fontWeights.bold,
     color: '#FFFFFF',
   },
-  userInfo: {
-    flex: 1,
-  },
+  userInfo: { flex: 1 },
   userName: {
     fontSize: Typography.fontSizes.md,
     fontWeight: Typography.fontWeights.semibold,
@@ -220,59 +256,17 @@ const styles = StyleSheet.create({
   divider: {
     height: 1,
     backgroundColor: Colors.divider,
-    marginHorizontal: Spacing.md,
   },
-  nav: {
-    flex: 1,
-    paddingTop: Spacing.sm,
-  },
-  navItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm + 2,
-    marginHorizontal: Spacing.sm,
-    marginVertical: 2,
-    borderRadius: 12,
-    gap: Spacing.sm,
-    position: 'relative',
-  },
-  navItemActive: {
-    backgroundColor: `${Colors.primary}22`,
-    borderWidth: 1,
-    borderColor: `${Colors.primary}44`,
-  },
-  navIcon: {
-    fontSize: 20,
-    width: 28,
-    textAlign: 'center',
-  },
-  navTextContainer: {
-    flex: 1,
-  },
-  navLabel: {
-    fontSize: Typography.fontSizes.md,
-    fontWeight: Typography.fontWeights.medium,
-    color: Colors.textSecondary,
-  },
-  navLabelActive: {
-    color: Colors.secondary,
-    fontWeight: Typography.fontWeights.semibold,
-  },
-  navDescription: {
-    fontSize: Typography.fontSizes.xs,
-    color: Colors.placeholder,
-    marginTop: 1,
-  },
-  activeIndicator: {
-    width: 3,
-    height: 20,
-    borderRadius: 2,
-    backgroundColor: Colors.primary,
+  scroll: { flex: 1 },
+  section: {
+    paddingVertical: Spacing.xs,
   },
   sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: Spacing.md + Spacing.sm,
-    paddingTop: Spacing.lg,
+    paddingTop: Spacing.md,
     paddingBottom: Spacing.xs,
   },
   sectionTitle: {
@@ -282,17 +276,95 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 1,
   },
+  sectionAction: {
+    fontSize: Typography.fontSizes.xs,
+    color: Colors.secondary,
+  },
+  navItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm + 2,
+    marginHorizontal: Spacing.sm,
+    marginVertical: 1,
+    borderRadius: 12,
+    gap: Spacing.sm,
+    position: 'relative',
+  },
+  navItemActive: {
+    backgroundColor: `${Colors.primary}22`,
+    borderWidth: 1,
+    borderColor: `${Colors.primary}33`,
+  },
+  navIcon: { fontSize: 18, width: 24, textAlign: 'center' },
+  navLabel: {
+    flex: 1,
+    fontSize: Typography.fontSizes.md,
+    fontWeight: Typography.fontWeights.medium,
+    color: Colors.textSecondary,
+  },
+  navLabelActive: {
+    color: Colors.secondary,
+    fontWeight: Typography.fontWeights.semibold,
+  },
+  activeIndicator: {
+    width: 3,
+    height: 18,
+    borderRadius: 2,
+    backgroundColor: Colors.primary,
+  },
+  characterItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    marginHorizontal: Spacing.sm,
+    borderRadius: 10,
+    gap: Spacing.sm,
+  },
+  charAvatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  charAvatarText: {
+    fontSize: Typography.fontSizes.sm,
+    fontWeight: Typography.fontWeights.bold,
+    color: '#FFFFFF',
+  },
+  charInfo: { flex: 1 },
+  charName: {
+    fontSize: Typography.fontSizes.sm,
+    color: Colors.text,
+    fontWeight: Typography.fontWeights.medium,
+  },
+  charDesc: {
+    fontSize: Typography.fontSizes.xs,
+    color: Colors.placeholder,
+    marginTop: 1,
+  },
+  onlineDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: Colors.border,
+  },
+  onlineDotActive: {
+    backgroundColor: Colors.success,
+  },
   recentItem: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: Spacing.md + Spacing.sm,
-    paddingVertical: Spacing.sm,
+    paddingVertical: Spacing.sm - 2,
     gap: Spacing.sm,
   },
   recentDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
     backgroundColor: Colors.border,
   },
   recentTitle: {
@@ -302,6 +374,7 @@ const styles = StyleSheet.create({
   },
   footer: {
     paddingBottom: Spacing.lg,
+    gap: Spacing.xs,
   },
   logoutButton: {
     flexDirection: 'row',
@@ -313,11 +386,7 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
     borderRadius: 12,
   },
-  logoutIcon: {
-    fontSize: 18,
-    width: 28,
-    textAlign: 'center',
-  },
+  logoutIcon: { fontSize: 16, width: 24, textAlign: 'center' },
   logoutText: {
     fontSize: Typography.fontSizes.md,
     color: Colors.error,
@@ -327,6 +396,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: Colors.placeholder,
     textAlign: 'center',
-    marginTop: Spacing.sm,
+    marginTop: Spacing.xs,
   },
 });

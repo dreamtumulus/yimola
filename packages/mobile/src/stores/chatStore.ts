@@ -1,13 +1,16 @@
 import { create } from 'zustand';
-import type { Message, Conversation, Character } from '../types';
+import type { Message, Conversation, Character, Scenario } from '../types';
 
 interface ChatState {
   conversations: Conversation[];
   activeConversationId: string | null;
   messages: Record<string, Message[]>;
   activeCharacter: Character | null;
+  characters: Character[];
   isTyping: boolean;
   typingCharacterName: string | null;
+  typingIndicators: Record<string, boolean>; // characterName -> isTyping
+  activeScenario: Scenario | null;
 
   setConversations: (conversations: Conversation[]) => void;
   addConversation: (conversation: Conversation) => void;
@@ -18,7 +21,10 @@ interface ChatState {
   updateLastMessage: (conversationId: string, content: string) => void;
 
   setActiveCharacter: (character: Character | null) => void;
+  setCharacters: (characters: Character[]) => void;
   setTyping: (isTyping: boolean, characterName?: string) => void;
+  setTypingForCharacter: (characterName: string, isTyping: boolean) => void;
+  setActiveScenario: (scenario: Scenario | null) => void;
 
   getActiveMessages: () => Message[];
   getActiveConversation: () => Conversation | undefined;
@@ -29,8 +35,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
   activeConversationId: null,
   messages: {},
   activeCharacter: null,
+  characters: [],
   isTyping: false,
   typingCharacterName: null,
+  typingIndicators: {},
+  activeScenario: null,
 
   setConversations: (conversations) => set({ conversations }),
 
@@ -71,8 +80,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   setActiveCharacter: (character) => set({ activeCharacter: character }),
 
+  setCharacters: (characters) => set({ characters }),
+
   setTyping: (isTyping, characterName) =>
     set({ isTyping, typingCharacterName: characterName ?? null }),
+
+  setTypingForCharacter: (characterName, isTyping) =>
+    set((state) => ({
+      typingIndicators: { ...state.typingIndicators, [characterName]: isTyping },
+      isTyping: isTyping || Object.values({ ...state.typingIndicators, [characterName]: isTyping }).some(Boolean),
+      typingCharacterName: isTyping ? characterName : state.typingCharacterName,
+    })),
+
+  setActiveScenario: (scenario) => set({ activeScenario: scenario }),
 
   getActiveMessages: () => {
     const state = get();
