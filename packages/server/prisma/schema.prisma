@@ -21,15 +21,17 @@ enum ScenarioStatus {
 }
 
 model User {
-  id            String         @id @default(cuid())
-  email         String         @unique
-  passwordHash  String
-  displayName   String
-  avatar        String?
-  createdAt     DateTime       @default(now())
-  characters    Character[]
-  conversations Conversation[]
-  scenarios     Scenario[]
+  id                  String               @id @default(cuid())
+  email               String               @unique
+  passwordHash        String
+  displayName         String
+  avatar              String?
+  createdAt           DateTime             @default(now())
+  characters          Character[]
+  conversations       Conversation[]
+  scenarios           Scenario[]
+  hostSoulConfig      HostSoulConfig?
+  proactiveChatConfig ProactiveChatConfig?
 }
 
 model Character {
@@ -53,18 +55,20 @@ model Character {
 }
 
 model Conversation {
-  id          String    @id @default(cuid())
-  userId      String
-  characterId String?
-  title       String
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  character   Character? @relation(fields: [characterId], references: [id], onDelete: Cascade)
-  messages    Message[]
+  id                String     @id @default(cuid())
+  userId            String
+  characterId       String?
+  activeCharacterId String?
+  title             String
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+  user              User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  character         Character? @relation(fields: [characterId], references: [id], onDelete: Cascade)
+  messages          Message[]
 
   @@index([userId])
   @@index([characterId])
+  @@index([activeCharacterId])
 }
 
 model Message {
@@ -92,4 +96,23 @@ model Scenario {
   user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+model HostSoulConfig {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  soulText  String
+  updatedAt DateTime @default(now()) @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ProactiveChatConfig {
+  id         String   @id @default(cuid())
+  userId     String   @unique
+  enabled    Boolean  @default(true)
+  frequency  String   @default("low")
+  quietStart String   @default("23:00")
+  quietEnd   String   @default("08:00")
+  updatedAt  DateTime @default(now()) @updatedAt
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

@@ -5,7 +5,14 @@ import { OpenAICompatibleClient } from "./ai-client";
 import { CharacterAgent } from "./character-agent";
 import { ScenarioEngine } from "./scenario-engine";
 
-export type UserIntentType = "create_character" | "summon_character" | "chat_host" | "start_scenario" | "scenario_action" | "import_card";
+export type UserIntentType =
+  | "create_character"
+  | "summon_character"
+  | "dismiss_character"
+  | "chat_host"
+  | "start_scenario"
+  | "scenario_action"
+  | "import_card";
 
 export type UserIntent = {
   type: UserIntentType;
@@ -138,6 +145,13 @@ export class HostOrchestrator {
       };
     }
 
+    if (/(解散|退下|dismiss|回来|回到主持人)/i.test(text)) {
+      return {
+        type: "dismiss_character",
+        confidence: 0.9,
+      };
+    }
+
     if (/(导入|import).*(卡|card)/i.test(text)) {
       return {
         type: "import_card",
@@ -165,13 +179,26 @@ export class HostOrchestrator {
     };
   }
 
-  async chatAsHost(userMessage: string): Promise<string> {
+  async chatAsHost(userMessage: string, userId?: string): Promise<string> {
+    const defaultPrompt =
+      "你是Yimola的主持人/指挥官。你要礼貌、简洁、会调度角色，优先用中文回应并称呼用户为主人。";
+
+    const hostSoul = userId
+      ? await (prisma as any).hostSoulConfig.findUnique({
+          where: { userId },
+          select: { soulText: true },
+        })
+      : null;
+
+    const systemPrompt = hostSoul?.soulText?.trim()
+      ? `${defaultPrompt}\n\n补充人格设定（最高优先级）：\n${hostSoul.soulText.trim()}`
+      : defaultPrompt;
+
     return this.aiClient.chat(
       [
         {
           role: "system",
-          content:
-            "你是Yimola的主持人/指挥官。你要礼貌、简洁、会调度角色，优先用中文回应并称呼用户为主人。",
+          content: systemPrompt,
         },
         {
           role: "user",
@@ -179,6 +206,13 @@ export class HostOrchestrator {
         },
       ],
       { temperature: 0.7 },
+    );
+  }
+
+  async generateNarration(characterName: string, characterResponse: string, userId?: string): Promise<string> {
+    return this.chatAsHost(
+      `请用一句非常简短的旁白（不超过25字）点评${characterName}刚才这句话的氛围，不要复述原文：${characterResponse}`,
+      userId,
     );
   }
 

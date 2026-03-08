@@ -12,6 +12,15 @@ const sendMessageSchema = z.object({
   content: z.string().min(1).max(8000),
 });
 
+const summonCharacterSchema = z
+  .object({
+    characterId: z.string().min(1).optional(),
+    characterName: z.string().min(1).optional(),
+  })
+  .refine((data) => Boolean(data.characterId || data.characterName), {
+    message: "characterId or characterName is required",
+  });
+
 export const chatRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.get("/conversations", { preHandler: [fastify.authenticate] }, async (request) => {
     const conversations = await chatEngine.listConversations(request.user.id);
@@ -48,6 +57,37 @@ export const chatRoutes: FastifyPluginAsync = async (fastify) => {
       return { messages };
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to fetch messages";
+      return reply.code(404).send({ error: message });
+    }
+  });
+
+  fastify.post("/conversations/:id/summon", { preHandler: [fastify.authenticate] }, async (request, reply) => {
+    const params = z.object({ id: z.string().min(1) }).safeParse(request.params);
+    const body = summonCharacterSchema.safeParse(request.body);
+    if (!params.success || !body.success) {
+      return reply.code(400).send({ error: "Invalid request" });
+    }
+
+    try {
+      const conversation = await chatEngine.summonCharacter(request.user.id, params.data.id, body.data);
+      return { conversation };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to summon character";
+      return reply.code(404).send({ error: message });
+    }
+  });
+
+  fastify.post("/conversations/:id/dismiss", { preHandler: [fastify.authenticate] }, async (request, reply) => {
+    const params = z.object({ id: z.string().min(1) }).safeParse(request.params);
+    if (!params.success) {
+      return reply.code(400).send({ error: "Invalid conversation id" });
+    }
+
+    try {
+      const conversation = await chatEngine.dismissCharacter(request.user.id, params.data.id);
+      return { conversation };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to dismiss character";
       return reply.code(404).send({ error: message });
     }
   });

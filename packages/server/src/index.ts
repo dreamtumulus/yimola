@@ -6,7 +6,9 @@ import { authRoutes } from "./auth/routes";
 import { chatRoutes } from "./chat/routes";
 import { characterRoutes } from "./characters/routes";
 import { prisma } from "./db/prisma";
+import { ProactiveScheduler } from "./proactive/scheduler";
 import { scenarioRoutes } from "./scenarios/routes";
+import { settingsRoutes } from "./settings/routes";
 import { registerSocketIo, wsRoutes } from "./ws/handler";
 
 const app = Fastify({
@@ -38,10 +40,13 @@ async function buildServer() {
   await app.register(authRoutes, { prefix: "/api/auth" });
   await app.register(characterRoutes, { prefix: "/api/characters" });
   await app.register(chatRoutes, { prefix: "/api" });
+  await app.register(settingsRoutes, { prefix: "/api/settings" });
   await app.register(scenarioRoutes, { prefix: "/api/scenarios" });
   await app.register(wsRoutes);
 
-  registerSocketIo(app);
+  const io = registerSocketIo(app);
+  const proactiveScheduler = new ProactiveScheduler(io);
+  proactiveScheduler.start();
 
   app.get("/api/health", async () => ({ status: "ok" }));
 
@@ -52,6 +57,7 @@ async function buildServer() {
   });
 
   const gracefulShutdown = async () => {
+    proactiveScheduler.stop();
     await app.close();
     await prisma.$disconnect();
   };

@@ -11,7 +11,7 @@ import type {
 } from '../types';
 
 const BASE_URL = __DEV__
-  ? 'http://localhost:3001'
+  ? 'http://8.137.36.31:3001'
   : 'https://api.yimola.app';
 
 const client: AxiosInstance = axios.create({

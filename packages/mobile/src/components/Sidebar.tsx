@@ -51,9 +51,9 @@ const Sidebar: React.FC<DrawerContentComponentProps> = (props) => {
       <View style={styles.header}>
         <View style={styles.logoRow}>
           <View style={styles.logoCircle}>
-            <Text style={styles.logoText}>Y</Text>
+            <Text style={styles.logoText}>✦</Text>
           </View>
-          <Text style={styles.appName}>Yimola</Text>
+          <Text style={styles.appName}>伊莫拉星球</Text>
         </View>
         <View style={styles.userCard}>
           <View style={styles.userAvatar}>

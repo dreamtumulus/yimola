@@ -73,7 +73,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1.5,
-    borderColor: Colors.secondary,
+    borderColor: '#F59E0B',
     flexShrink: 0,
   },
   avatarText: {
@@ -87,7 +87,7 @@ const styles = StyleSheet.create({
   },
   characterName: {
     fontSize: Typography.fontSizes.xs,
-    color: Colors.secondary,
+    color: '#F59E0B',
     fontWeight: Typography.fontWeights.semibold,
     marginBottom: 2,
     marginLeft: 2,
@@ -99,7 +99,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm + 2,
     borderWidth: 1,
-    borderColor: Colors.primary,
+    borderColor: '#F59E0B',
   },
   messageText: {
     fontSize: Typography.fontSizes.md,

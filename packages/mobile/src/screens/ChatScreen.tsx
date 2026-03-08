@@ -19,7 +19,6 @@ import { Colors, Spacing, Typography } from '../theme/purple';
 import MessageBubble from '../components/MessageBubble';
 import CharacterMessage from '../components/CharacterMessage';
 import HostMessage from '../components/HostMessage';
-import QuickActions from '../components/QuickActions';
 import { useChatStore } from '../stores/chatStore';
 import { useAuthStore } from '../stores/authStore';
 import { conversationsApi, charactersApi } from '../services/api';
@@ -95,6 +94,61 @@ const tyStyles = StyleSheet.create({
   },
 });
 
+// ─── Narrator Toast ───────────────────────────────────────────────────────────
+
+const NarratorToast = ({ message }: { message: string | null }) => {
+  const opacity = useRef(new Animated.Value(0)).current;
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!message) return;
+    if (timerRef.current) clearTimeout(timerRef.current);
+    Animated.timing(opacity, { toValue: 1, duration: 250, useNativeDriver: true }).start();
+    timerRef.current = setTimeout(() => {
+      Animated.timing(opacity, { toValue: 0, duration: 400, useNativeDriver: true }).start();
+    }, 5000);
+    return () => { if (timerRef.current) clearTimeout(timerRef.current); };
+  }, [message]);
+
+  if (!message) return null;
+
+  return (
+    <Animated.View style={[ntStyles.toast, { opacity }]} pointerEvents="none">
+      <View style={ntStyles.bar} />
+      <Text style={ntStyles.text} numberOfLines={2}>「{message}」</Text>
+    </Animated.View>
+  );
+};
+
+const ntStyles = StyleSheet.create({
+  toast: {
+    position: 'absolute',
+    top: 8,
+    left: Spacing.md,
+    right: Spacing.md,
+    flexDirection: 'row',
+    backgroundColor: Colors.narratorBubble,
+    borderRadius: 10,
+    overflow: 'hidden',
+    zIndex: 99,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.4,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  bar: { width: 3, backgroundColor: Colors.accent },
+  text: {
+    flex: 1,
+    fontSize: Typography.fontSizes.sm,
+    color: Colors.narratorText,
+    fontStyle: 'italic',
+    lineHeight: 20,
+    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+  },
+});
+
 // ─── Message Renderer ─────────────────────────────────────────────────────────
 
 function renderMessage(item: Message) {
@@ -147,6 +201,7 @@ export default function ChatScreen({ navigation }: Props) {
   const activeCharacter = useChatStore((s) => s.activeCharacter);
   const characters = useChatStore((s) => s.characters);
   const setMessages = useChatStore((s) => s.setMessages);
+  const narratorMessage = useChatStore((s) => s.narratorMessage);
 
   // Load conversation messages on mount / conversation change
   useEffect(() => {
@@ -220,7 +275,7 @@ export default function ChatScreen({ navigation }: Props) {
     } else {
       // HTTP fallback
       try {
-        const res = await fetch('http://localhost:3001/api/chat/send', {
+        const res = await fetch('http://8.137.36.31:3001/api/chat/send', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -278,7 +333,8 @@ export default function ChatScreen({ navigation }: Props) {
 
   const keyExtractor = useCallback((item: Message) => item.id, []);
 
-  const characterTitle = activeCharacter?.name ?? 'Yimola';
+  const characterTitle = activeCharacter ? `伊莫拉 · ${activeCharacter.name}` : '伊莫拉';
+  const headerAvatarChar = activeCharacter ? activeCharacter.name.charAt(0) : '✦';
 
   return (
     <View style={styles.root}>
@@ -295,7 +351,7 @@ export default function ChatScreen({ navigation }: Props) {
         </TouchableOpacity>
         <View style={styles.headerCenter}>
           <View style={styles.headerAvatar}>
-            <Text style={styles.headerAvatarText}>{characterTitle.charAt(0)}</Text>
+            <Text style={styles.headerAvatarText}>{headerAvatarChar}</Text>
           </View>
           <View>
             <Text style={styles.headerTitle}>{characterTitle}</Text>
@@ -317,6 +373,8 @@ export default function ChatScreen({ navigation }: Props) {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={0}
       >
+        <View style={styles.messagesContainer}>
+        <NarratorToast message={narratorMessage} />
         {messages.length === 0 ? (
           <View style={styles.emptyState}>
             <Text style={styles.emptyEmoji}>✦</Text>
@@ -339,19 +397,10 @@ export default function ChatScreen({ navigation }: Props) {
             onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: false })}
           />
         )}
+        </View>
 
         {/* Input Bar */}
         <View style={styles.inputArea}>
-          {/* Quick Actions row */}
-          <View style={styles.quickRow}>
-            <QuickActions
-              onCreateCharacter={() => rootNav.navigate('CharacterCreate')}
-              onSummonCharacter={handleSummonCharacter}
-              onStartScenario={() => navigation.navigate('Scenarios')}
-              onImportCard={() => Alert.alert('导入角色卡', '请前往「角色」页面点击导入按钮')}
-            />
-          </View>
-
           <View style={styles.inputBar}>
             {/* Image attachment (placeholder) */}
             <TouchableOpacity
@@ -498,16 +547,14 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 22,
   },
+  messagesContainer: {
+    flex: 1,
+    position: 'relative',
+  },
   inputArea: {
     backgroundColor: Colors.surface,
     borderTopWidth: 1,
     borderTopColor: Colors.border,
-  },
-  quickRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    paddingHorizontal: Spacing.sm,
-    paddingTop: Spacing.xs,
   },
   inputBar: {
     flexDirection: 'row',

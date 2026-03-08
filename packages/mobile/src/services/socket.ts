@@ -4,7 +4,7 @@ import { useChatStore } from '../stores/chatStore';
 import type { Message, QueuedMessage } from '../types';
 
 const SOCKET_URL = __DEV__
-  ? 'http://localhost:3001'
+  ? 'http://8.137.36.31:3001'
   : 'https://api.yimola.app';
 
 const BACKOFF_BASE = 1000;
@@ -208,6 +208,39 @@ class SocketService {
       messages: Message[];
     }) => {
       useChatStore.getState().setMessages(data.conversationId, data.messages);
+    });
+
+    // Narrator comment — show as floating toast
+    this.socket.on('narrator_comment', (data: {
+      conversationId: string;
+      comment: string;
+    }) => {
+      useChatStore.getState().setNarratorMessage(data.comment);
+      // Also add to message list as narrator role
+      useChatStore.getState().addMessage(data.conversationId, {
+        id: Date.now().toString(),
+        conversationId: data.conversationId,
+        role: 'narrator',
+        content: data.comment,
+        createdAt: new Date().toISOString(),
+      });
+    });
+
+    // Proactive message from host
+    this.socket.on('proactive_message', (data: {
+      conversationId: string;
+      message: Message;
+    }) => {
+      const msg: Message = {
+        id: data.message.id ?? Date.now().toString(),
+        conversationId: data.conversationId,
+        role: 'assistant',
+        content: data.message.content,
+        characterName: data.message.characterName,
+        isHost: true,
+        createdAt: data.message.createdAt ?? new Date().toISOString(),
+      };
+      useChatStore.getState().addMessage(data.conversationId, msg);
     });
 
     this.socket.on('error', (data: { message: string }) => {

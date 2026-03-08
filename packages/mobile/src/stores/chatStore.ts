@@ -6,11 +6,14 @@ interface ChatState {
   activeConversationId: string | null;
   messages: Record<string, Message[]>;
   activeCharacter: Character | null;
+  activeCharacterId: string | null;
+  activeCharacterName: string | null;
   characters: Character[];
   isTyping: boolean;
   typingCharacterName: string | null;
   typingIndicators: Record<string, boolean>; // characterName -> isTyping
   activeScenario: Scenario | null;
+  narratorMessage: string | null;
 
   setConversations: (conversations: Conversation[]) => void;
   addConversation: (conversation: Conversation) => void;
@@ -25,6 +28,7 @@ interface ChatState {
   setTyping: (isTyping: boolean, characterName?: string) => void;
   setTypingForCharacter: (characterName: string, isTyping: boolean) => void;
   setActiveScenario: (scenario: Scenario | null) => void;
+  setNarratorMessage: (msg: string | null) => void;
 
   getActiveMessages: () => Message[];
   getActiveConversation: () => Conversation | undefined;
@@ -35,11 +39,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
   activeConversationId: null,
   messages: {},
   activeCharacter: null,
+  activeCharacterId: null,
+  activeCharacterName: null,
   characters: [],
   isTyping: false,
   typingCharacterName: null,
   typingIndicators: {},
   activeScenario: null,
+  narratorMessage: null,
 
   setConversations: (conversations) => set({ conversations }),
 
@@ -78,7 +85,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
       return { messages: { ...state.messages, [conversationId]: updated } };
     }),
 
-  setActiveCharacter: (character) => set({ activeCharacter: character }),
+  setActiveCharacter: (character) => set({
+    activeCharacter: character,
+    activeCharacterId: character?.id ?? null,
+    activeCharacterName: character?.name ?? null,
+  }),
 
   setCharacters: (characters) => set({ characters }),
 
@@ -93,6 +104,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     })),
 
   setActiveScenario: (scenario) => set({ activeScenario: scenario }),
+
+  setNarratorMessage: (msg) => set({ narratorMessage: msg }),
 
   getActiveMessages: () => {
     const state = get();

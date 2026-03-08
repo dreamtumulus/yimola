@@ -376,6 +376,16 @@ export default function ScenarioScreen({ navigation }: Props) {
         </TouchableOpacity>
         <Text style={styles.headerTitle}>剧本演绎</Text>
         <TouchableOpacity
+          style={styles.importBtn}
+          onPress={() => Alert.alert('导入角色卡', '请选择 SillyTavern V2 格式的角色卡文件（.json / .png）', [
+            { text: '选择文件', onPress: () => Alert.alert('提示', '文件选择功能即将上线') },
+            { text: '取消', style: 'cancel' },
+          ])}
+          activeOpacity={0.7}
+        >
+          <Text style={styles.importBtnText}>导入角色卡</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
           style={styles.addBtn}
           onPress={() => setShowCreate(true)}
           activeOpacity={0.7}
@@ -483,6 +493,21 @@ const styles = StyleSheet.create({
     fontWeight: Typography.fontWeights.bold,
     color: Colors.text,
     marginLeft: Spacing.md,
+  },
+  importBtn: {
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: Colors.primary,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs + 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: Spacing.xs,
+  },
+  importBtnText: {
+    fontSize: Typography.fontSizes.xs,
+    color: Colors.secondary,
+    fontWeight: Typography.fontWeights.semibold,
   },
   addBtn: {
     width: 36,

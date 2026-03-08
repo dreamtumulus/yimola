@@ -73,11 +73,11 @@ export default function LoginScreen() {
           <View style={styles.logoContainer}>
             <View style={styles.logoGlow} />
             <View style={styles.logo}>
-              <Text style={styles.logoChar}>Y</Text>
+              <Text style={styles.logoChar}>✦</Text>
             </View>
           </View>
-          <Text style={styles.appTitle}>Yimola</Text>
-          <Text style={styles.appSubtitle}>AI 聊天陪伴系统</Text>
+          <Text style={styles.appTitle}>伊莫拉星球</Text>
+          <Text style={styles.appSubtitle}>一个由AI驱动的情绪陪伴智能体</Text>
         </View>
 
         {/* Card */}

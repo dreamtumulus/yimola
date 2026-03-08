@@ -2,6 +2,10 @@
 import { prisma } from "../db/prisma";
 import { orchestrator, type UserIntent } from "../agents/orchestrator";
 
+type ConversationWithActiveCharacter = Conversation & {
+  activeCharacterId: string | null;
+};
+
 export type ConversationWithCharacter = Conversation & {
   character: {
     id: string;
@@ -15,6 +19,7 @@ export type SendMessageResult = {
   assistantMessage: Message;
   intent: UserIntent;
   characterResponse?: Message;
+  narratorComment?: Message;
   scenarioNarration?: Message;
 };
 
@@ -117,6 +122,17 @@ export class ChatEngine {
           })
         : undefined;
 
+      const narratorComment = outcome.narratorComment
+        ? await tx.message.create({
+            data: {
+              conversationId,
+              role: MessageRole.NARRATOR,
+              content: outcome.narratorComment,
+              characterName: "Narrator",
+            },
+          })
+        : undefined;
+
       await tx.conversation.update({
         where: { id: conversationId },
         data: {
@@ -127,6 +143,7 @@ export class ChatEngine {
       return {
         assistantMessage,
         characterResponse,
+        narratorComment,
         scenarioNarration,
       };
     });
@@ -135,19 +152,45 @@ export class ChatEngine {
       userMessage,
       assistantMessage: createdMessages.assistantMessage,
       characterResponse: createdMessages.characterResponse,
+      narratorComment: createdMessages.narratorComment,
       scenarioNarration: createdMessages.scenarioNarration,
       intent,
     };
   }
 
+  async summonCharacter(
+    userId: string,
+    conversationId: string,
+    characterLookup: { characterId?: string; characterName?: string },
+  ): Promise<ConversationWithActiveCharacter> {
+    const conversation = await this.ensureConversationOwnership(userId, conversationId);
+    const character = characterLookup.characterId
+      ? await this.findCharacterForUserById(userId, characterLookup.characterId)
+      : await this.findCharacterForUser(userId, characterLookup.characterName);
+
+    return (prisma.conversation as any).update({
+      where: { id: conversation.id },
+      data: { activeCharacterId: character.id },
+    });
+  }
+
+  async dismissCharacter(userId: string, conversationId: string): Promise<ConversationWithActiveCharacter> {
+    const conversation = await this.ensureConversationOwnership(userId, conversationId);
+    return (prisma.conversation as any).update({
+      where: { id: conversation.id },
+      data: { activeCharacterId: null },
+    });
+  }
+
   private async resolveIntent(
     userId: string,
-    conversation: Conversation,
+    conversation: ConversationWithActiveCharacter,
     content: string,
     intent: UserIntent,
   ): Promise<{
     hostResponse: string;
     characterResponse?: { content: string; characterName: string };
+    narratorComment?: string;
     scenarioNarration?: string;
   }> {
     if (intent.type === "create_character") {
@@ -167,20 +210,36 @@ export class ChatEngine {
 
     if (intent.type === "summon_character") {
       const character = await this.findCharacterForUser(userId, intent.characterName);
+      await (prisma.conversation as any).update({
+        where: { id: conversation.id },
+        data: { activeCharacterId: character.id },
+      });
       const characterReply = await orchestrator.invokeCharacterAgent(character.id, content, conversation.id);
-      const hostCommentary = await orchestrator.chatAsHost(`请用一句简短旁白点评${characterReply.name}刚才的语气：${characterReply.response}`);
+      const narratorComment = await orchestrator.generateNarration(characterReply.name, characterReply.response, userId);
 
       return {
-        hostResponse: orchestrator.formatHostResponse(characterReply.name, characterReply.response, hostCommentary),
+        hostResponse: `主人，已召唤 ${characterReply.name}。`,
         characterResponse: {
           content: characterReply.response,
           characterName: characterReply.name,
         },
+        narratorComment,
+      };
+    }
+
+    if (intent.type === "dismiss_character") {
+      await (prisma.conversation as any).update({
+        where: { id: conversation.id },
+        data: { activeCharacterId: null },
+      });
+
+      return {
+        hostResponse: "主人，已切回主持人模式。",
       };
     }
 
     if (intent.type === "start_scenario") {
-      const scenarioCharacters = await this.loadScenarioCharacters(userId, conversation.characterId);
+      const scenarioCharacters = await this.loadScenarioCharacters(userId, conversation.characterId ?? undefined);
       const session = orchestrator.getScenarioEngine().startScenario({
         sessionId: conversation.id,
         title: `Scenario ${conversation.id.slice(-6)}`,
@@ -216,13 +275,30 @@ export class ChatEngine {
       };
     }
 
+    if (conversation.activeCharacterId) {
+      const characterReply = await orchestrator.invokeCharacterAgent(
+        conversation.activeCharacterId,
+        content,
+        conversation.id,
+      );
+      const narratorComment = await orchestrator.generateNarration(characterReply.name, characterReply.response, userId);
+      return {
+        hostResponse: `主人，已转达给 ${characterReply.name}。`,
+        characterResponse: {
+          content: characterReply.response,
+          characterName: characterReply.name,
+        },
+        narratorComment,
+      };
+    }
+
     const hostResponse = await orchestrator.chatAsHost(content);
     return {
       hostResponse,
     };
   }
 
-  private async loadScenarioCharacters(userId: string, primaryCharacterId: string): Promise<Character[]> {
+  private async loadScenarioCharacters(userId: string, primaryCharacterId?: string): Promise<Character[]> {
     const characters = await prisma.character.findMany({
       where: {
         OR: [{ id: primaryCharacterId }, { userId }, { isBuiltin: true }],
@@ -269,10 +345,28 @@ export class ChatEngine {
     return fallback;
   }
 
-  private async ensureConversationOwnership(userId: string, conversationId: string): Promise<Conversation> {
-    const conversation = await prisma.conversation.findFirst({
-      where: { id: conversationId, userId },
+  private async findCharacterForUserById(userId: string, characterId: string): Promise<Character> {
+    const character = await prisma.character.findFirst({
+      where: {
+        id: characterId,
+        OR: [{ userId }, { isBuiltin: true }],
+      },
     });
+
+    if (!character) {
+      throw new Error("Character not found");
+    }
+
+    return character;
+  }
+
+  private async ensureConversationOwnership(
+    userId: string,
+    conversationId: string,
+  ): Promise<ConversationWithActiveCharacter> {
+    const conversation = (await prisma.conversation.findFirst({
+      where: { id: conversationId, userId },
+    })) as ConversationWithActiveCharacter | null;
 
     if (!conversation) {
       throw new Error("Conversation not found");
@@ -283,4 +377,3 @@ export class ChatEngine {
 }
 
 export const chatEngine = new ChatEngine();
-

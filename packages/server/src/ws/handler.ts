@@ -1,4 +1,4 @@
-﻿import type { FastifyInstance, FastifyPluginAsync } from "fastify";
+import type { FastifyInstance, FastifyPluginAsync } from "fastify";
 import type { WebSocket } from "ws";
 import { Server as SocketIOServer } from "socket.io";
 import { v4 as uuidv4 } from "uuid";
@@ -47,7 +47,10 @@ export const wsRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.get("/ws", { websocket: true }, async (ws: WebSocket, request) => {
     try {
       const headerToken = request.headers.authorization?.replace("Bearer ", "");
-      const queryToken = typeof request.query === "object" && request.query !== null ? (request.query as Record<string, unknown>).token : undefined;
+      const queryToken =
+        typeof request.query === "object" && request.query !== null
+          ? (request.query as Record<string, unknown>).token
+          : undefined;
       const token = headerToken || (typeof queryToken === "string" ? queryToken : undefined);
 
       if (!token) {
@@ -117,6 +120,15 @@ export const wsRoutes: FastifyPluginAsync = async (fastify) => {
               });
             }
 
+            if (result.narratorComment) {
+              sendWs(ws, {
+                type: "narrator_comment",
+                requestId: uuidv4(),
+                conversationId: message.conversationId,
+                message: result.narratorComment,
+              });
+            }
+
             if (result.scenarioNarration) {
               sendWs(ws, {
                 type: "scenario_narration",
@@ -173,6 +185,7 @@ export function registerSocketIo(fastify: FastifyInstance): SocketIOServer {
 
       const userId = await resolveUserIdFromToken(fastify, token);
       socket.data.userId = userId;
+      socket.data.activeConversationId = undefined;
       next();
     } catch (error) {
       const message = error instanceof Error ? error.message : "Invalid auth token";
@@ -190,9 +203,12 @@ export function registerSocketIo(fastify: FastifyInstance): SocketIOServer {
       try {
         const history = await chatEngine.getMessages(socket.data.userId as string, conversationId);
         socket.join(conversationId);
+        socket.data.activeConversationId = conversationId;
         socket.emit("conversation_history", { conversationId, messages: history });
       } catch (error) {
-        socket.emit("error", { message: error instanceof Error ? error.message : "Failed to join conversation" });
+        socket.emit("error", {
+          message: error instanceof Error ? error.message : "Failed to join conversation",
+        });
       }
     });
 
@@ -243,6 +259,13 @@ export function registerSocketIo(fastify: FastifyInstance): SocketIOServer {
           });
         }
 
+        if (result.narratorComment) {
+          io.to(room).emit("narrator_comment", {
+            conversationId: room,
+            message: result.narratorComment,
+          });
+        }
+
         if (result.scenarioNarration) {
           io.to(room).emit("scenario_narration", {
             conversationId: room,
@@ -269,4 +292,3 @@ export function registerSocketIo(fastify: FastifyInstance): SocketIOServer {
 
   return io;
 }
-

@@ -25,16 +25,16 @@ const HostMessage = memo(({ message, actionButtons }: Props) => {
       </View>
 
       <View style={styles.bubbleWrapper}>
-        <Text style={styles.hostLabel}>Yimola</Text>
+        <Text style={styles.hostLabel}>伊莫拉</Text>
 
-        <View style={styles.bubble}>
+        <View style={styles.bubbleOuter}><View style={styles.bubble}>
           {mainText ? (
             <Text style={styles.mainText}>{mainText}</Text>
           ) : null}
           {commentary ? (
             <Text style={styles.commentary}>（{commentary}）</Text>
           ) : null}
-        </View>
+        </View></View>
 
         {/* Action buttons when host asks for confirmation */}
         {actionButtons && actionButtons.length > 0 && (
@@ -117,7 +117,14 @@ const styles = StyleSheet.create({
     marginLeft: 2,
     letterSpacing: 0.5,
   },
+  bubbleOuter: {
+    flexDirection: 'row',
+    borderRadius: 18,
+    borderBottomLeftRadius: 4,
+    overflow: 'hidden',
+  },
   bubble: {
+    flex: 1,
     backgroundColor: Colors.botBubble,
     borderRadius: 18,
     borderBottomLeftRadius: 4,
@@ -125,6 +132,8 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.sm + 2,
     borderWidth: 1,
     borderColor: Colors.border,
+    borderLeftWidth: 3,
+    borderLeftColor: Colors.primary,
     gap: Spacing.xs,
   },
   mainText: {
